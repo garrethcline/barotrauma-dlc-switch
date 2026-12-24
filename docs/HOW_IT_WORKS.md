@@ -84,6 +84,8 @@ Circles: DLC off, two trips without it, DLC on, two trips with it. Counted right
 | busy, with other guns from the shipyard | 550 / 548, 2 replaced guns are offered at their mounts for free |
 | busy on its own second submarine, which is full of DLC things itself, with other guns | 1,135 / 1,134, 1 replaced gun is offered at its mount for free |
 | eighteen more circles with a busy crew: ordinary and borrowed submarines, with mods, with a change of submarines, with the end of the campaign, in a second round | all back, replaced guns are offered at their mounts for free |
+| **four chains** with a busy crew, on ordinary, borrowed and their own second submarines and with mods: two or three circles in a row, each one starts with the save that was played last, with trips with the DLC in between | all back in all 11 circles, replaced guns are offered at their mounts for free |
+| forgets to turn the DLC off in the game and plays the copy with the DLC on, then switches back: ordinary, busy and borrowed | 550 / 550, 550 / 549 and 1 replaced gun is offered for free, 641 / 641 |
 | two circles converted by the finished page in Chrome instead of Node | 550 / 550 |
 
 **Busy** means: upgrades bought, people let go and hired, things carried into other containers, dropped, bought, sold, fixed somewhere else and taken apart, clothes passed on, wires pulled and laid, all with the game's own functions, half of it with the parts that stand in for DLC ones.

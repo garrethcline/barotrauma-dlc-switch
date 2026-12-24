@@ -26,7 +26,7 @@ The long version is in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 - It only works with multiplayer campaigns.
 - Mods can stay on. The exception is a mod that needs Home & Harbor itself: without the DLC the game drops what comes from it, so don't switch a campaign that uses one.
 - It was made for Barotrauma 1.15.41.0 and Home & Harbor 1.29.6.0. If your save is newer, the page says so.
-- It was tested on the game's own server code, with saves that hold one of everything the DLC adds. It hasn't been played much in the real game yet, so keep your old save.
+- It was tested on the game's own server code, with saves that hold one of everything the DLC adds. Nobody has played a switched save in the real game yet, so keep your old one.
 
 ## Something went wrong?
 [Open an issue](https://github.com/garrethcline/barotrauma-dlc-switch/issues) and paste the text the page gives you. Don't attach your save, it has the names and Steam numbers of your crew in it.
