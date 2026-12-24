@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Makes a copy of a Barotrauma multiplayer campaign that runs without the Home &amp; Harbor DLC, and puts the DLC back later. Runs in your browser, nothing is uploaded.">
+<title>Barotrauma DLC switch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310261c'/%3E%3Crect x='4' y='10' width='24' height='12' rx='3' fill='%23c9dccd'/%3E%3Crect x='4' y='6' width='13' height='20' rx='3' fill='%23ffc21a'/%3E%3C/svg%3E">
+<!--
+  This is the source of the page. The finished page is index.html:
+      node build.js
+  puts page.html, core.js and tables.json together. core.js does the converting, this file only shows it.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --wall: #c9dccd;                                              /* sea-foam enamel, the wall */
+  --plate: #f5faf4;                                             /* the enamel plate everything happens on */
+  --well: #e3eee4;
+  --ink: #10261c;                                               /* bottle green */
+  --soft: #3c5649;
+  --line: #5a7d6b;
+  --handle: #ffc21a; --handle-ink: #1d1500; --handle-low: #c98f00;      /* yellow marks the next thing to press, nothing else */
+  --slot: #10261c; --slot-ink: #d6e6da;
+  --good: #14603d;
+  --bad: #a11d16; --bad-wash: #fbe6e2;
+  --focus: #10261c;
+  --display: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif;      /* DIN on Windows and Mac */
+  --text: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --wall: #1a3127; --plate: #264237; --well: #1e382d;                  /* the same room at night: painted green, not black */
+    --ink: #e9f3eb; --soft: #b6cdbf; --line: #7c9f8c;
+    --slot: #0c1a14; --slot-ink: #c2d6c9;
+    --good: #8fe0b1;
+    --bad: #ffb9b0; --bad-wash: #4b2620;
+    --focus: #ffc21a;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--wall); color: var(--ink); font: 1.0625rem/1.5 var(--text); }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: clamp(2.6rem, 1.9rem + 2.6vw, 3.6rem); line-height: .97; letter-spacing: -.015em; overflow-wrap: normal; }
+h2 { font-size: 1.75rem; }
+h3 { font-size: 1.3rem; margin: 2.25rem 0 .75rem; }
+p { margin: 0 0 1rem; }
+[tabindex="-1"]:focus { outline: none; }
+bdi { overflow-wrap: anywhere; }
+.name { font-weight: 600; }
+.file, code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+.soft { color: var(--soft); }
+.away { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+svg.mark { width: 1.5rem; height: 1.5rem; flex: none; }
+
+/* ---- layout: what this is on the left, the work on the right; one column on small screens */
+.page { max-width: 74rem; margin: 0 auto; padding: clamp(1.5rem, 4vw, 3.5rem) clamp(1rem, 4vw, 3rem); display: grid; column-gap: clamp(2rem, 4vw, 3.5rem); row-gap: 1.75rem; grid-template-columns: minmax(15rem, 21rem) minmax(0, 1fr); align-items: start; }
+.foot { margin-top: 1.75rem; }
+@media (min-height: 46rem) and (min-width: 62.01rem) { .side { position: sticky; top: clamp(1.5rem, 4vw, 3.5rem); } }
+.intro p { margin: 1.25rem 0 0; font-size: 1.125rem; }
+.foot { color: var(--soft); font-size: 1rem; }
+.foot p { margin: 0 0 .75rem; }
+.foot small { font-size: .9rem; display: block; }
+@media (max-width: 62rem) { .page { grid-template-columns: minmax(0, 1fr); } .side { display: contents; } main { order: 1; } .foot { order: 2; margin-top: 0; } }
+
+/* ---- the plate, framed like an enamel sign */
+.plate { position: relative; background: var(--plate); border-radius: .75rem; padding: clamp(1.6rem, 4.5vw, 2.6rem); }
+.plate::before { content: ""; position: absolute; inset: .5rem; border: 2px solid var(--ink); border-radius: .3rem; pointer-events: none; }
+.dragging .plate::before { inset: .35rem; border: 4px dashed var(--handle-low); }
+.head { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: baseline; justify-content: space-between; }
+
+/* ---- buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 2.9rem; padding: .45rem 1.15rem; border: 2px solid var(--ink); border-radius: .5rem; background: transparent; color: var(--ink); font: 600 1rem/1.25 var(--text); text-align: center; text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
+.btn:hover { background: var(--well); }
+.btn.main { background: var(--handle); color: var(--handle-ink); border-color: var(--handle-ink); box-shadow: inset 0 -4px 0 var(--handle-low); font-size: 1.125rem; padding: .6rem 1.4rem .75rem; }
+.btn.main:hover { background: #ffd052; }
+.btn.small { min-height: 2.75rem; padding: .3rem .8rem; font-size: .95rem; border-width: 1px; border-color: var(--line); }
+.plain { background: none; border: 0; padding: .6rem 0; margin: 0; min-height: 2.75rem; color: var(--ink); font: 600 1rem/1.25 var(--text); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+:is(.btn, .plain, #go, summary, input, .scroll, textarea):focus-visible, .away:focus-visible + .btn { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* ---- the two bays the files go into */
+.bays { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr)); gap: .75rem; margin: 1.25rem 0; }
+.bay { display: flex; gap: .75rem; padding: 1rem; border: 2px dashed var(--line); border-radius: .5rem; background: var(--well); min-width: 0; }
+.bay p { margin: 0; }
+.bay-name { font-family: var(--mono); font-size: .98rem; font-weight: 600; overflow-wrap: anywhere; }
+.bay-note { color: var(--soft); font-size: 1rem; }
+.bay[data-is="ok"], .bay[data-is="busy"] { border-style: solid; border-color: var(--ink); background: transparent; }
+.bay[data-is="bad"] { border-style: solid; border-color: var(--bad); background: var(--bad-wash); }
+.bay[data-is="bad"] .bay-note { color: var(--bad); font-weight: 600; }
+.bay[data-is="ok"] .mark { color: var(--good); }
+.bay[data-is="bad"] .mark { color: var(--bad); }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+.pick span { color: var(--soft); }
+.under { margin: 2rem 0 0; padding: 0 clamp(0rem, 2vw, 1rem); }
+.under h2 { font-size: 1.3rem; margin-bottom: .5rem; }
+
+.notice { margin: 0 0 1rem; padding: .85rem 1.1rem; border-radius: .5rem; background: var(--ink); color: var(--plate); }
+.notice p:last-child { margin: 0; }
+.warn { margin: 1.25rem 0 0; padding: .85rem 1.1rem; border-radius: .5rem; border: 2px solid var(--handle-low); }
+.choosing .bays, .choosing .pick { display: none; }
+.choose { display: grid; gap: .6rem; margin: .75rem 0 1.25rem; }
+.choose .btn { justify-content: space-between; text-align: left; flex-wrap: wrap; }
+.choose .btn span { font-weight: 400; }
+
+/* ---- facts about the save, and the summary: ruled like a packing list */
+.rows { margin: 1.1rem 0 0; }
+.rows > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .25rem 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+.rows > div:last-child { border-bottom: 1px solid var(--line); }
+.rows dt { color: var(--soft); }
+.rows dd { margin: 0; min-width: 0; }
+.rows dd > :last-child { margin-bottom: 0; }
+.rows dd > p { margin: 0 0 .6rem; }
+.rows dd > details:first-child { margin-top: -.3rem; }
+#offer-text, #nothing { margin-bottom: 0; }
+#nothing { margin-top: 1.25rem; }
+.plate > h2 + p { margin-top: .4rem; }
+.summary dt { color: var(--ink); font-weight: 600; }
+@media (max-width: 30rem) { .rows > div { grid-template-columns: 7rem minmax(0, 1fr); gap: .25rem .75rem; } .summary > div { grid-template-columns: minmax(0, 1fr); } }
+
+details { margin: 0 0 .6rem; }
+summary { cursor: pointer; padding: .3rem 0; margin-left: 1.15rem; font-weight: 600; list-style-position: outside; }
+summary::marker { color: var(--soft); }
+details > :not(summary) { margin-top: .35rem; }
+.scroll { max-height: 24rem; overflow: auto; border: 1px solid var(--line); border-radius: .35rem; background: var(--well); }
+table { border-collapse: collapse; width: 100%; font-size: .97rem; line-height: 1.4; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .7rem; }
+th { white-space: nowrap; font-weight: 600; color: var(--soft); position: sticky; top: 0; background: var(--well); box-shadow: inset 0 -1px 0 var(--line); }
+tbody tr + tr td { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+
+/* ---- the switch: a slot with a handle. --at runs from 0 (with the DLC) to 1 (without) */
+.switch { --at: 0; position: relative; height: 5rem; margin: 1.75rem 0 1rem; padding: .5rem; border-radius: .75rem; background: var(--slot); color: var(--slot-ink); }
+.track { position: relative; height: 100%; }
+.end { position: absolute; top: 0; bottom: 0; width: 39%; display: grid; place-items: center; text-align: center; font: 600 1rem/1.2 var(--text); }
+.end.with { left: 0; } .end.without { right: 0; }
+.switch[data-to="off"]:not([data-busy]) .with, .switch[data-to="on"]:not([data-busy]) .without { visibility: hidden; }      /* under the handle */
+#go { position: absolute; top: 0; bottom: 0; left: 0; width: 60%; border: 0; border-radius: .4rem; background: var(--handle); color: var(--handle-ink); box-shadow: inset 0 -5px 0 var(--handle-low); padding: 0 1.9rem 5px; font: 700 clamp(1.1rem, .8rem + 1.4vw, 1.4rem)/1.15 var(--display); cursor: pointer; transform: translateX(calc(var(--at) * 66.6667%)); transition: transform .55s cubic-bezier(.35, .1, .2, 1); }
+#go::before, #go::after { content: ""; position: absolute; top: 28%; bottom: calc(28% + 5px); width: .55rem; background: repeating-linear-gradient(90deg, var(--handle-low) 0 2px, transparent 2px 5px); }      /* grip */
+#go::before { left: .7rem; } #go::after { right: .7rem; }
+.switch[data-to="off"]:not([data-busy]) #go:hover { transform: translateX(3.5%); }
+.switch[data-to="on"]:not([data-busy]) #go:hover { transform: translateX(63%); }
+.switch[data-busy] #go { cursor: default; }
+.switch[data-wait] #go { background: var(--slot-ink); color: var(--slot); box-shadow: inset 0 -5px 0 var(--line); }
+.switch[data-wait] #go::before, .switch[data-wait] #go::after { background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 5px); }
+@media (max-width: 30rem) { .switch { margin-inline: -.5rem; } .end { font-size: .92rem; } #go { padding: 0 .4rem 5px; font-size: 1.06rem; } #go::before, #go::after { display: none; } }
+
+.steps { list-style: none; margin: 1.25rem 0 .75rem; padding: 0; display: grid; gap: .5rem; }
+.steps li { display: flex; gap: .7rem; align-items: center; color: var(--soft); }
+.steps li[data-is="now"] { color: var(--ink); font-weight: 600; }
+.steps li[data-is="done"] { color: var(--ink); }
+.steps li[data-is="done"] .mark { color: var(--good); }
+@keyframes turn { to { transform: rotate(1turn); } }
+.mark.spin { animation: turn 1s linear infinite; }
+
+/* ---- the borrowed submarine */
+fieldset { border: 0; margin: 1.75rem 0 0; padding: 0; min-width: 0; }
+legend { font: 700 1.3rem/1.2 var(--display); padding: 0; margin: 0 0 .5rem; }
+.option { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .3rem 0; }
+.option input[type="radio"] { width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--ink); }
+.option > label:not(.btn) { padding: .5rem 0; cursor: pointer; }
+.say-bad { color: var(--bad); font-weight: 600; margin: .75rem 0 0; }
+
+/* ---- folders */
+.folders { margin: .5rem 0 .75rem; }
+.folders > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .25rem .9rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); }
+.folders > div:last-child { border-bottom: 1px solid var(--line); }
+.folders dt { font-weight: 600; } .folders dd { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .9rem; align-items: center; }
+.folders code { user-select: all; -webkit-user-select: all; font-size: .9em; }
+@media (max-width: 40rem) { .folders > div { grid-template-columns: minmax(0, 1fr); } .folders code { font-size: .84em; } .todo .folders { margin-left: -1.85rem; } }
+
+/* ---- result */
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.1rem; margin: 1.35rem 0 .5rem; }
+.each { display: flex; flex-wrap: wrap; gap: .6rem; margin: 0 0 1.35rem; }
+.each .btn { font-family: var(--mono); font-size: .92rem; text-align: left; justify-content: flex-start; }
+.each .btn span { font-family: var(--text); font-weight: 400; color: var(--soft); white-space: nowrap; }
+.proof { display: flex; gap: .7rem; margin: 0; padding: .9rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.proof .mark { color: var(--good); }
+#again { margin-top: 1.75rem; }
+.todo { margin: 0 0 1rem; padding: 0 0 0 1.5rem; }
+.todo > li { padding: 0 0 .9rem .35rem; }
+.todo > li::marker { font-family: var(--display); font-weight: 700; }
+.todo p { margin: 0 0 .5rem; }
+p a { color: inherit; text-decoration-thickness: .08em; text-underline-offset: .18em; overflow-wrap: anywhere; } p a:hover { text-decoration-thickness: .16em; }
+textarea { width: 100%; min-height: 11rem; padding: .75rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--well); color: var(--ink); font: .92rem/1.5 var(--mono); resize: vertical; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  .switch, #go, .btn, .notice { border: 2px solid ButtonText; }
+  #go, .switch[data-wait] #go { background: ButtonText; color: ButtonFace; forced-color-adjust: none; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" class="away" aria-hidden="true" focusable="false">
+  <symbol id="m-empty" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.6 3.47"/></symbol>
+  <symbol id="m-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="m-busy" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" opacity=".3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="m-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6.8 12.4l3.5 3.5 7-7.4" fill="none" stroke="var(--plate)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="m-bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M8 8l8 8M16 8l-8 8" fill="none" stroke="var(--bad-wash)" stroke-width="2.4" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="side">
+  <header class="intro">
+    <h1>Barotrauma DLC&nbsp;switch</h1>
+    <p>Not everyone in your crew has Home &amp; Harbor? Drop your multiplayer campaign in here and get a copy that runs without the DLC.</p>
+    <p>When you want the DLC back, this page puts it back. Nothing is lost.</p>
+  </header>
+  <footer class="foot">
+    <p>Your files stay on this computer. The page does everything in your browser, and your browser doesn’t let it connect to anything. It also works offline.</p>
+    <p>Your old save is never changed. You get new files with a new name.</p>
+    <p>Unofficial fan tool, not affiliated with the developers.</p>
+    <small id="version"></small>
+  </footer>
+  </div>
+
+  <main>
+    <noscript><div class="notice"><p>This page does its work with JavaScript, in your browser. Please turn JavaScript on for it.</p></div></noscript>
+    <div id="notice" class="notice" role="alert" hidden></div>
+    <p id="say" class="away" role="status"></p>
+
+    <!-- 1. the files -->
+    <section id="files" aria-labelledby="files-title">
+      <div class="plate" id="zone">
+        <h2 id="files-title" tabindex="-1">Drop your two campaign files here</h2>
+        <div class="bays">
+          <div class="bay" id="bay-save"></div>
+          <div class="bay" id="bay-chars"></div>
+        </div>
+        <div id="choose" hidden></div>
+        <p id="files-hint" class="soft" hidden></p>
+        <div class="pick">
+          <input type="file" id="pick" class="away" multiple><label for="pick" class="btn main">Choose files</label>
+          <span id="pick-hint">Pick both at once, or one after the other.</span>
+        </div>
+      </div>
+      <div class="under">
+        <h2>Where to find them</h2>
+        <p>Save and quit the campaign first. Then open this folder on the host’s computer:</p>
+        <div id="where-files"></div>
+      </div>
+    </section>
+
+    <!-- 2. what is in the save, and the switch -->
+    <section id="ready" class="plate" aria-labelledby="ready-title" hidden>
+      <div class="head"><h2 id="ready-title" tabindex="-1"></h2><button type="button" class="plain" id="other">Use other files</button></div>
+      <dl class="rows" id="facts"></dl>
+      <p id="newer" class="warn" hidden></p>
+      <fieldset id="loan" hidden>
+        <legend>Pick a submarine to use in the meantime</legend>
+        <p id="loan-why"></p>
+        <div id="loan-list"></div>
+        <details><summary>Where are the .sub files?</summary><div id="where-subs"></div></details>
+        <p id="loan-say" class="say-bad" role="alert" hidden></p>
+      </fieldset>
+      <div id="offer" hidden>
+        <div class="switch" id="switch"><div class="track"><span class="end with" aria-hidden="true">With DLC</span><span class="end without" aria-hidden="true">Without DLC</span><button type="button" id="go" aria-describedby="offer-text"></button></div></div>
+        <p id="offer-text"></p>
+        <div id="work" tabindex="-1" role="group" aria-label="Progress" hidden>
+          <ol class="steps" id="steps"></ol>
+          <p class="soft">This takes a few seconds. Big saves on slow computers take longer.</p>
+          <button type="button" class="btn small" id="cancel">Cancel</button>
+        </div>
+      </div>
+      <p id="nothing" hidden></p>
+    </section>
+
+    <!-- 3. the result -->
+    <section id="done" class="plate" aria-labelledby="done-title" hidden>
+      <h2 id="done-title" tabindex="-1"></h2>
+      <p id="done-lead"></p>
+      <div class="get"><a class="btn main" id="get-zip">Download both files</a><span id="get-zip-name" class="soft"></span></div>
+      <p class="soft" id="each-title">Or one at a time:</p>
+      <div class="each"><a class="btn small" id="get-save"></a><a class="btn small" id="get-chars"></a></div>
+      <p class="proof"><svg class="mark" aria-hidden="true"><use href="#m-ok"/></svg><span id="proof"></span></p>
+      <h3>Put it in the game</h3>
+      <ol class="todo" id="todo"></ol>
+      <h3>What changed</h3>
+      <dl class="rows summary" id="summary"></dl>
+      <button type="button" class="btn" id="again">Switch another save</button>
+    </section>
+
+    <!-- 4. when it did not work -->
+    <section id="fail" class="plate" aria-labelledby="fail-title" hidden>
+      <h2 id="fail-title" tabindex="-1"></h2>
+      <p id="fail-text"></p>
+      <div id="bug" hidden>
+        <p id="bug-ask"></p>
+        <p><textarea id="bug-text" readonly aria-label="Bug report" spellcheck="false"></textarea></p>
+      </div>
+      <div class="pick"><button type="button" class="btn main" id="bug-copy">Copy the report</button><button type="button" class="btn" id="retry">Start again</button></div>
+    </section>
+
+    <section class="under" aria-labelledby="ask-title">
+      <h2 id="ask-title">Good to know</h2>
+      <details><summary>Who has to do this?</summary><p>Only the host, the person whose computer keeps the campaign. Everyone else joins as usual and needs no files. If you play on a rented server, the two files are on that server, in the folder Daedalic Entertainment GmbH/Barotrauma/Multiplayer.</p></details>
+      <details><summary>Where do the DLC things go?</summary><p>Into the new save itself. The game carries them along without touching them. When you drop that save in here later, they go back to where they were.</p></details>
+      <details><summary>Can we play on without the DLC?</summary><p>Yes, as long as you like. Experience, money, missions and travel stay when the DLC comes back.</p></details>
+      <details><summary>What about our mods?</summary><p>They stay in the save, and so do their things. The exception is a mod that needs Home &amp; Harbor itself: without the DLC the game drops what comes from it, so don’t switch a campaign that uses one.</p></details>
+      <details><summary>What if something goes wrong?</summary><p>Your old save is still there, because this page never changes it. Before you get a copy without the DLC, the page tests it: it switches the copy back and compares it with your old save. If anything differs, you get no download.</p><p>Found a mistake anyway? Report it at <a href="https://github.com/garrethcline/barotrauma-dlc-switch/issues" target="_blank" rel="noopener noreferrer">github.com/garrethcline/<wbr>barotrauma-dlc-switch/<wbr>issues</a>. Everybody can read it there, so leave your save out: it has the names and Steam numbers of your crew in it.</p></details>
+      <details><summary>Does single-player work?</summary><p>Not so far. It needs a multiplayer campaign.</p></details>
+      <details><summary>Where is the newest version?</summary><p>On <a href="https://github.com/garrethcline/barotrauma-dlc-switch" target="_blank" rel="noopener noreferrer">GitHub</a>, together with the code. If you want to use this page without the internet, download <span class="file">index.html</span> there.</p></details>
+    </section>
+  </main>
+</div>
+
+<script type="application/json" id="parts">{"stamp":{{STAMP}},"tables":{{TABLES}},"core":{{CORE}}}</script>
+<script>
+'use strict';
+(() => {
+  // Where the page lives. Bug reports go to the issues there
+  const REPO = 'https://github.com/garrethcline/barotrauma-dlc-switch';
+
+  // ------------------------------------------------------------------ the worker: core.js runs in here, away from the page
+  function workerMain() {
+    const NOBODY = new TextEncoder().encode('<CharacterData />'); let sw = null, input = null, opened = 0, line = Promise.resolve();
+    // Errors with a text as code are written for the visitor. The browser's own errors have a number there or nothing: those are bugs, and so is "internal", where the core has noted in "why" what happened.
+    const packError = (e, file) => ({ code: e && typeof e.code === 'string' && e.code !== 'internal' ? e.code : '', message: String((e && e.message) || e), stack: String((e && (e.why || e.stack)) || '').split('\n').slice(0, 8).join('\n'), file: file || '' });
+    const listed = (what, l) => Array.isArray(l) ? l.map(x => what + ': ' + x) : [what + ': gave no answer'];      // a check that is missing counts as failed
+    const tried = async (what, f) => { try { return listed(what, await f()); } catch (e) { return [what + ': ' + ((e && e.stack) || e)]; } };
+
+    const TABLE = new Uint32Array(256).map((x, n) => { for (let k = 0; k < 8; k++) { n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; } return n; });
+    const crc = d => { let c = -1; for (let i = 0; i < d.length; i++) { c = TABLE[(c ^ d[i]) & 255] ^ (c >>> 8); } return (c ^ -1) >>> 0; };
+    function zip(files) {      // the plainest kind of zip: stored, names in UTF-8. The save is packed already
+      const now = new Date(), day = Math.max(0, Math.min(127, now.getFullYear() - 1980)) << 9 | (now.getMonth() + 1) << 5 | now.getDate(), time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+      const parts = [], list = []; let at = 0;
+      const head = (sig, f, extra) => { const b = new Uint8Array((extra ? 46 : 30) + f.n.length), v = new DataView(b.buffer); let p = 0; const u2 = x => { v.setUint16(p, x, true); p += 2; }, u4 = x => { v.setUint32(p, x, true); p += 4; }; u4(sig); if (extra) { u2(20); } u2(20); u2(0x0800); u2(0); u2(time); u2(day); u4(f.crc); u4(f.data.length); u4(f.data.length); u2(f.n.length); u2(0); if (extra) { u2(0); u2(0); u2(0); u4(0); u4(f.at); } b.set(f.n, p); return b; };
+      for (const f of files) { f.n = new TextEncoder().encode(f.name); f.crc = crc(f.data); f.at = at; const h = head(0x04034b50, f); parts.push(h, f.data); at += h.length + f.data.length; }
+      for (const f of files) { list.push(head(0x02014b50, f, true)); }
+      const size = list.reduce((n, b) => n + b.length, 0), end = new Uint8Array(22), v = new DataView(end.buffer); v.setUint32(0, 0x06054b50, true); v.setUint16(8, files.length, true); v.setUint16(10, files.length, true); v.setUint32(12, size, true); v.setUint32(16, at, true);
+      const all = new Uint8Array(at + size + 22); let p = 0; for (const b of [...parts, ...list, end]) { all.set(b, p); p += b.length; } return all;
+    }
+
+    const jobs = {
+      // chars may still be missing: then only the save is looked at
+      async read(m) {
+        const save = new Uint8Array(m.save), chars = m.chars ? new Uint8Array(m.chars) : NOBODY; input = null;
+        try { const info = await sw.inspect({ save, chars }); if (m.chars) { input = { save, chars }; opened = m.id; } return { info, id: m.id }; } catch (e) {
+          let file = 'save'; if (m.chars) { try { await sw.inspect({ save, chars: NOBODY }); file = 'chars'; } catch (x) { /* it is the save */ } } throw packError(e, file);      // which of the two is it?
+        }
+      },
+      async off(m, step) {
+        step(0); const out = await sw.off(input, { loan: m.loan ? (m.loan.data ? { name: m.loan.name, data: new Uint8Array(m.loan.data) } : { name: m.loan.name }) : undefined });
+        step(1); const bad = [...listed('left over', out.report && out.report.left), ...await tried('different after switching back', () => sw.prove(input, out)), ...await tried('opening the new save', async () => { const i = out.now = await sw.inspect({ save: out.save, chars: out.chars }); return i.parked && !i.dlc ? [] : ['dlc ' + i.dlc + ', parked ' + i.parked]; })];
+        return finish(m, out, bad, step);
+      },
+      async on(m, step) {
+        step(0); const out = await sw.on(input);
+        step(1); const bad = [...listed('check', out.report && out.report.checks), ...await tried('opening the new save', async () => { const i = out.now = await sw.inspect({ save: out.save, chars: out.chars }); return i.dlc && !i.parked ? [] : ['dlc ' + i.dlc + ', parked ' + i.parked]; })];
+        return finish(m, out, bad, step);
+      },
+    };
+    function finish(m, out, bad, step) {      // with anything on the list of problems, the files never leave the worker
+      if (bad.length) { return { bad }; } step(2);
+      return { bad, report: out.report, now: out.now, save: out.save, chars: out.chars, zip: zip([{ name: m.name + '.save', data: out.save }, { name: m.name + '_CharacterData.xml', data: out.chars }]) };
+    }
+    onmessage = e => {
+      const m = e.data; if (m.tables) { sw = self.makeSwitch(m.tables); postMessage({ ready: true }); return; } line = line.then(() => work(m));      // one after the other
+    };
+    async function work(m) {
+      try { if (m.job !== 'read' && (!input || m.of !== opened)) { throw new Error('The worker has other files open than the page shows.'); } const result = await jobs[m.job](m, n => postMessage({ id: m.id, step: n })); postMessage({ id: m.id, result }, [result.save, result.chars, result.zip].filter(x => x).map(x => x.buffer)); } catch (x) { postMessage({ id: m.id, error: x && x.file !== undefined ? x : packError(x) }); }
+    }
+  }
+
+  // ------------------------------------------------------------------ small tools
+  const $ = id => document.getElementById(id);
+  const PARTS = JSON.parse($('parts').textContent), T = PARTS.tables;
+  const LABEL = new Map(Object.entries(T.label)), label = id => LABEL.get(id) || String(id);
+  // Everything on the page is made with this. Text stays text: nothing in here or anywhere else reads HTML out of a string.
+  const el = (tag, set, ...kids) => { const e = document.createElement(tag); for (const k in set || {}) { if (k in e) { e[k] = set[k]; } else { e.setAttribute(k, set[k]); } } e.append(...kids.flat(9).filter(k => k || k === 0)); return e; };
+  const fill = (e, ...kids) => { e.replaceChildren(...kids.flat(9).filter(k => k || k === 0)); return e; };
+  const mark = (m, spin) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', spin ? 'mark spin' : 'mark'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#m-' + m); s.append(u); return s; };
+  // A name out of a save or a file name: one line, not endless, no direction tricks, no towers of accents. bdi keeps right-to-left names from turning the sentence around.
+  const tidy = (s, max) => { s = String(s === undefined || s === null ? '' : s).replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim(); const l = Array.from(s); return l.length > max ? l.slice(0, max - 1).join('') + '\u2026' : s; };
+  const soft = s => (s.match(/[^_]*_?/g) || []).map(x => x.endsWith('_') ? [x, el('wbr')] : x);      // a long name breaks after a _ before it breaks anywhere else
+  const who = s => el('bdi', { className: 'name' }, soft(tidy(s, 48) || 'no name'));
+  const file = s => el('bdi', { className: 'file' }, soft(tidy(s, 120)));
+  const count = (n, one, many) => (Number.isFinite(n) ? n : 0).toLocaleString('en-US') + ' ' + (n === 1 ? one : many);
+  const kb = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)).toLocaleString('en-US') + ' KB' : (n / 1e6).toFixed(1) + ' MB';
+  const and = l => l.flatMap((x, i) => i === 0 ? [x] : [i === l.length - 1 ? ' and ' : ', ', x]);
+  const some = (l, max) => { const n = l.slice(0, max).map(who); return l.length > max ? and([...n, (l.length - max).toLocaleString('en-US') + ' more']) : and(n); };
+  const day = ms => { const d = new Date(ms); return ms > 1.4e12 && ms < 7e12 ? d.toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' }) : ''; };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const rest = ms => new Promise(r => setTimeout(r, calm.matches ? 0 : ms));
+  const say = t => { $('say').textContent = t; };
+  function notice(...kids) { const n = $('notice'); n.hidden = !kids.length; fill(n, kids.length ? el('p', null, ...kids) : []); if (kids.length) { n.scrollIntoView({ block: 'nearest' }); } }
+
+  const SYSTEM = (s => /Win/i.test(s) ? 'Windows' : /Mac|iPhone|iPad/i.test(s) ? 'Mac' : /Linux|X11|CrOS/i.test(s) && !/Android/i.test(s) ? 'Linux' : 'Windows')((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent);
+  const PHONE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (SYSTEM === 'Mac' && navigator.maxTouchPoints > 1);
+  const FOLDERS = {
+    saves: { Windows: '%localappdata%\\Daedalic Entertainment GmbH\\Barotrauma\\Multiplayer', Mac: '~/Library/Application Support/Daedalic Entertainment GmbH/Barotrauma/Multiplayer', Linux: '~/.local/share/Daedalic Entertainment GmbH/Barotrauma/Multiplayer' },
+    subs: { Windows: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Barotrauma\\Content\\Submarines', Mac: '~/Library/Application Support/Steam/steamapps/common/Barotrauma/Barotrauma.app/Contents/MacOS/Content/Submarines', Linux: '~/.local/share/Steam/steamapps/common/Barotrauma/Content/Submarines' },
+  };
+  const IN_PICKER = { Windows: 'paste it into the File name box and press Enter.', Mac: 'press Command+Shift+G, paste it and press Enter.', Linux: 'press Ctrl+L, paste it and press Enter.' };
+  const TO_OPEN = { Windows: 'Copy the path, paste it into the address bar of any folder window and press Enter.', Mac: 'Copy the path, press Command+Shift+G in Finder, paste it and press Enter.', Linux: 'Copy the path, press Ctrl+L in your file manager, paste it and press Enter.' };
+  async function copy(button, from) {
+    const text = from.value === undefined ? from.textContent : from.value, was = button.textContent; let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { if (from.select) { from.select(); } else { getSelection().selectAllChildren(from); } try { ok = document.execCommand('copy'); } catch (x) { ok = false; } }
+    const keys = SYSTEM === 'Mac' ? 'Command+C' : 'Ctrl+C'; button.textContent = ok ? 'Copied' : 'Press ' + keys; say(ok ? 'Copied.' : 'Selected. Press ' + keys + ' to copy.'); setTimeout(() => { button.textContent = was; }, 2000);
+  }
+  function folders(which) {      // the visitor's own system first
+    const list = Object.entries(FOLDERS[which]).sort((a, b) => (b[0] === SYSTEM) - (a[0] === SYSTEM));
+    return el('dl', { className: 'folders' }, list.map(([system, path]) => { const code = el('code', null, path.match(/[^\\/]*[\\/]?/g).map(x => x ? [x, el('wbr')] : '')), b = el('button', { type: 'button', className: 'btn small', 'aria-label': 'Copy the ' + system + ' path' }, 'Copy'); b.addEventListener('click', () => copy(b, code)); return el('div', null, el('dt', null, system), el('dd', null, code, b)); }));
+  }
+
+  // ------------------------------------------------------------------ talking to the worker
+  let LOCK = { createScriptURL: u => u }; try { if (window.trustedTypes) { LOCK = trustedTypes.createPolicy('dlc-switch', LOCK); } } catch (e) { /* somebody else's page around this one: starting the worker will tell */ }
+  let worker = null, number = 0; const open = new Map();
+  function startWorker() {
+    const url = URL.createObjectURL(new Blob([PARTS.core, '\n;(', String(workerMain), ')();'], { type: 'text/javascript' }));      // core.js first: line numbers in a bug report are its own
+    let up = false; const w = new Worker(LOCK.createScriptURL(url));
+    w.onmessage = e => { const m = e.data; if (m.ready) { up = true; URL.revokeObjectURL(url); return; } const job = open.get(m.id); if (!job) { return; } if (m.step !== undefined) { if (job.step) { job.step(m.step); } return; } open.delete(m.id); if (m.error) { job.no(m.error); } else { job.yes(m.result); } };
+    w.onerror = e => { e.preventDefault(); if (worker === w) { stopWorker({ code: '', message: 'The worker stopped. ' + (e.message || ''), stack: e.lineno ? 'line ' + e.lineno : '' }); } if (!up) { if (e.message) { broke('Starting', { message: e.message, stack: 'line ' + e.lineno }); } else { cannotStart(); } } };
+    w.postMessage({ tables: T }); worker = w;
+  }
+  function stopWorker(error) { if (worker) { worker.terminate(); worker = null; } const l = [...open.values()]; open.clear(); for (const job of l) { job.no(error || { stopped: true }); } }
+  function ask(job, data, step) { if (!worker) { startWorker(); } const id = ++number; return new Promise((yes, no) => { open.set(id, { yes, no, step }); worker.postMessage(Object.assign({ id, job }, data)); }); }
+  function cannotStart() { $('zone').querySelector('.pick').hidden = true; notice('This page can\u2019t work here, because its background worker is not allowed to start. If you see it inside another app or a preview, save the page and open it in Chrome, Edge, Firefox or Safari.'); }
+
+  // ------------------------------------------------------------------ which file is which: by name, the way the game does it
+  const COPY = '( ?\\(\\d{1,3}\\)| - Copy(?: \\(\\d{1,3}\\))?| copy(?: \\d{1,3})?| \\(copy\\))?';      // what browsers and systems add to a second copy of a file
+  const NAMES = [['save', new RegExp('^(.+?)' + COPY + '\\.save$', 'i')], ['chars', new RegExp('^(.+?)_CharacterData' + COPY + '\\.xml$', 'i')], ['save', /^\.(.+)()\.save\.bk(\d+)$/i], ['chars', /^\.(.+)_CharacterData()\.xml\.bk(\d+)$/i], ['sub', /^(.+)\.sub$/i], ['archive', /\.(zip|rar|7z|gz|tar)$/i], ['xml', /\.xml$/i]];      // .bk0: the game's own backups
+  function sort(f) { for (const [kind, form] of NAMES) { const m = form.exec(f.name); if (m) { return { file: f, name: f.name, kind, base: m[1] || '', copy: m[2] || '', old: m[3] || '' }; } } return { file: f, name: f.name, kind: 'other' }; }
+  const alike = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
+  // 3: the pair the game would take. 2: both are the same copy, like (1). 1: only the copy numbers differ. 0: two campaigns
+  const fit = (s, c) => s.old !== c.old ? 0 : !c.copy && alike(s.base + s.copy, c.base) ? 3 : !alike(s.base, c.base) ? 0 : alike(s.copy, c.copy) ? 2 : 1;
+  const nameOf = (s, c) => !c || fit(s, c) === 3 ? s.base + s.copy : s.base;
+
+  // NewCrew, NewCrew_noDLC1, NewCrew_DLC1, NewCrew_noDLC2, NewCrew_DLC2: both files get the new name, and it is never the old one
+  function newName(old, to) {
+    const m = /^(.+)_(noDLC|DLC)(\d{1,6})$/i.exec(old), n = m ? Number(m[3]) : 0, plain = !m || /^no/i.test(m[2]);
+    const base = Array.from((m ? m[1] : old).normalize('NFC').replace(/[\p{Cc}\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff<>:"/\\|?*]/gu, '_').replace(/^[.\s]+/, '')).slice(0, 100).join('') || 'campaign';
+    return base + (to === 'off' ? '_noDLC' + (n + 1) : '_DLC' + (m && plain ? n : n + 1));
+  }
+
+  // ------------------------------------------------------------------ the page: one part of it is showing at a time
+  let bay = { save: null, chars: null }, odd = '', info = null, sub = null, spare = null, turn = 0, working = false, urls = [];
+  function show(id, quiet) {
+    for (const s of ['files', 'ready', 'done', 'fail']) { $(s).hidden = s !== id; } if (quiet) { return; }
+    const t = $(id + '-title'); t.focus({ preventScroll: true }); const y = $(id).getBoundingClientRect().top; if (y < 0 || y > innerHeight * .4) { $(id).scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); }
+  }
+  const showing = id => !$(id).hidden;
+  function forget() { for (const u of urls) { URL.revokeObjectURL(u); } urls = []; for (const id of ['get-zip', 'get-save', 'get-chars']) { $(id).removeAttribute('href'); } }
+  function restart() { turn++; if (working) { stopWorker(); working = false; } bay = { save: null, chars: null }; odd = ''; info = null; sub = spare = null; forget(); notice(); paintBays(); choosing(false); show('files'); }
+
+  const HINT = { notsave: 'The right file ends in .save and comes from the Multiplayer folder.', damaged: 'Copy it from the folder again, or use an older save.', xml: 'Copy it from the folder again, or use an older save.', notchars: '' };
+  function paintBay(kind, is, name, ...note) { const b = $('bay-' + kind); b.dataset.is = is; fill(b, mark(is === 'busy' ? 'busy' : is, is === 'busy'), el('div', null, el('p', { className: 'bay-name' }, file(name)), el('p', { className: 'bay-note' }, ...note))); }
+  function paintBays(busy) {
+    const { save, chars } = bay, hint = $('files-hint'); hint.hidden = true;
+    const other = { save: chars && (chars.base + '.save'), chars: save && (save.base + save.copy + '_CharacterData.xml') };
+    for (const [kind, blank, what] of [['save', 'NAME.save', 'The campaign'], ['chars', 'NAME_CharacterData.xml', 'The characters of your crew']]) {
+      const b = bay[kind], partner = kind === 'save' ? 'chars' : 'save';
+      if (b && b.bad) { paintBay(kind, 'bad', b.name, ...b.bad); } else if (b && odd === kind) { paintBay(kind, 'bad', b.name, 'Doesn\u2019t belong to ', file(bay[partner].name), '. You need ', file(other[kind]), '.'); } else if (b) { paintBay(kind, busy ? 'busy' : 'ok', b.name, busy ? 'Reading' : 'Got it'); } else if (bay[partner] && !bay[partner].bad) { paintBay(kind, 'empty', other[kind], 'Still missing. It is in the same folder.'); } else { paintBay(kind, 'empty', blank, what); }
+    }
+    if (odd) { hint.hidden = false; hint.textContent = 'Both names have to start the same. If you renamed one of the two, give it its old name back and drop it again.'; }
+    $('files-title').textContent = save || chars ? (odd ? 'These two don\u2019t belong together' : (save && save.bad) || (chars && chars.bad) ? 'That didn\u2019t work' : save && chars ? 'Reading your files' : 'One more file') : PHONE ? 'Choose your two campaign files' : 'Drop your two campaign files here';
+  }
+
+  // ------------------------------------------------------------------ files come in
+  const WHY = { archive: ' is an archive. Unpack it and drop the two files inside.', sub: ' is a submarine. The page needs your two campaign files first.', xml: ' is not the character file. That one ends in _CharacterData.xml.', folder: ' is a folder. Open it and drop the two files inside.', other: ' is not one of the two files.' };
+  async function take(list) {
+    if (working) { notice('Still working on your save. Press Cancel to stop.'); return; } notice();
+    const all = list.map(f => f.kind ? f : sort(f)), S = all.filter(f => f.kind === 'save'), C = all.filter(f => f.kind === 'chars'), X = all.filter(f => f.kind !== 'save' && f.kind !== 'chars'); if (!all.length) { return; }
+    if (!S.length && !C.length) {
+      const boat = X.find(f => f.kind === 'sub'); if (boat && showing('ready') && info) { if (info.needsLoan && !info.parked) { pickSub(boat.file); } else { notice(file(boat.name), ' is a submarine. This campaign doesn\u2019t need one.'); } return; }
+      notice(file(X[0].name), WHY[X[0].kind], X.length > 1 ? ' The other files don\u2019t fit either.' : ''); return;
+    }
+    const kept = bay.save && bay.chars && !odd ? { save: null, chars: null } : bay;      // a complete pair is done with: new files start over
+    const saves = [...S, kept.save].filter(x => x), chars = [...C, kept.chars].filter(x => x), pairs = [];
+    for (const s of saves) { const c = chars.map(x => [fit(s, x), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; if (c && (S.includes(s) || C.includes(c[1]))) { pairs.push({ save: s, chars: c[1], how: c[0] }); } }
+    odd = ''; sub = null; info = null; forget(); let next = null; const boats = X.filter(f => f.kind === 'sub'); spare = boats.length === 1 ? boats[0].file : null;
+    if (pairs.length === 1) { next = pairs[0]; } else if (pairs.length > 1) { choose(pairs); return; } else if (S.length > 1) { choose(S.map(save => ({ save, chars: null }))); return; } else {
+      next = { save: S[0] || kept.save, chars: C.length > 1 ? null : C[0] || kept.chars }; if (C.length > 1) { notice('You added ', count(C.length, 'character file', 'character files'), ', but none that belongs to the save. ', next.save ? ['You need ', file(next.save.base + next.save.copy + '_CharacterData.xml'), '.'] : 'Add the .save file too.'); }
+      if (next.save && next.chars) { odd = C.length ? 'chars' : 'save'; }
+    }
+    const left = all.filter(f => f !== next.save && f !== next.chars && f.file !== spare); if (left.length && !(C.length > 1 && !next.chars)) { notice(left.length > 2 ? count(left.length, 'other file was', 'other files were') + ' left out.' : [and(left.map(f => file(f.name))), left.length === 1 ? ' was left out, it isn\u2019t needed here.' : ' were left out, they aren\u2019t needed here.']); }
+    use(next);
+  }
+  function choosing(on) { $('choose').hidden = !on; $('zone').classList.toggle('choosing', on); }
+  function choose(list) {
+    bay = { save: null, chars: null }; paintBays(); show('files', true);
+    list.sort((a, b) => b.save.file.lastModified - a.save.file.lastModified); $('files-title').textContent = 'Which campaign?';
+    const buttons = list.slice(0, 40).map(p => { const d = day(p.save.file.lastModified), b = el('button', { type: 'button', className: 'btn' }, file(nameOf(p.save, p.chars)), d ? el('span', { className: 'soft' }, 'changed ' + d) : ''); b.addEventListener('click', () => { notice(); use(p); }); return b; });
+    const other = el('button', { type: 'button', className: 'plain' }, 'Use other files'); other.addEventListener('click', restart);
+    fill($('choose'), el('p', null, 'You added ', count(list.length, 'campaign', 'campaigns'), '. Pick the one to switch, the newest is on top.'), el('div', { className: 'choose' }, buttons), list.length > buttons.length ? el('p', { className: 'soft' }, 'Only the newest ' + buttons.length + ' are listed.') : '', other); choosing(true); $('files-title').focus();
+  }
+  async function use(next) {
+    const my = ++turn; bay = { save: next.save || null, chars: next.chars || null }; choosing(false); show('files', true);
+    for (const kind of ['save', 'chars']) { const b = bay[kind]; if (!b) { continue; } b.bad = null; if (b.file.size > 5e8) { b.bad = ['This file is far too big to be part of a campaign.']; } else if (!b.bytes) { paintBays(true); try { b.bytes = await b.file.arrayBuffer(); } catch (e) { b.bad = ['The browser can\u2019t read this file. Check that it is still there and that no other program has it open, then drop it again.']; } if (my !== turn) { return; } } }
+    const { save, chars } = bay, stop = () => { paintBays(); say($('files-title').textContent + '. ' + ['save', 'chars'].map(k => $('bay-' + k).textContent).join('. ')); };
+    if ((save && save.bad) || (chars && chars.bad) || odd || !save) { stop(); return; }
+    paintBays(true); let got; try { got = await ask('read', { save: save.bytes, chars: chars ? chars.bytes : null }); } catch (e) {
+      if (my !== turn || e.stopped) { return; } if (!e.code) { broke('Reading the files', e); return; }
+      const b = bay[e.file] || save; b.bad = [e.message, HINT[e.code] ? ' ' + HINT[e.code] : '']; stop(); return;
+    }
+    if (my !== turn) { return; } info = got.info; info.of = got.id; if (!chars && (info.dlc || info.parked)) { stop(); return; }
+    ready();
+  }
+
+  // ------------------------------------------------------------------ what is in the save, and the one step that makes sense
+  const direction = () => info.parked ? 'on' : info.dlc ? 'off' : '';
+  const row = (name, ...what) => el('div', null, el('dt', null, name), el('dd', null, ...what));
+  function facts(i, whole) {
+    const now = i.subs.find(s => s.current), l = [];
+    if (whole) { l.push(row('Crew', i.players.length ? [count(i.players.length, 'player', 'players'), ': ', some(i.players, 8)] : 'No players yet')); }
+    l.push(row('Submarine', i.sub ? who(i.sub) : 'None', i.loan ? (i.loan.to === i.sub ? [', borrowed until ', who(i.loan.from), ' is back'] : [' (', who(i.loan.from), ' is packed away)']) : now && now.dlc ? ', built from DLC parts' : ''));
+    if (i.place) { l.push(row('Location', who(i.place))); }
+    if (Number.isFinite(i.bank)) { l.push(row('Money', count(i.bank, 'mark', 'marks') + ' in the bank')); }
+    const d = day(i.when * 1000); if (d) { l.push(row('Last saved', d)); }
+    l.push(row('DLC', 'Home & Harbor is ', el('strong', null, i.dlc ? 'on' : 'off'), i.parked ? (i.dlc ? ', but things from the last switch are still packed away in this save' : ', its things are packed away in this save') : i.dlc ? '' : ', and nothing from it is packed away'));
+    return l;
+  }
+  function newer(e) { e.hidden = !info.newer; if (info.newer) { fill(e, 'This save comes from game version ', tidy(info.version, 20), ', which is newer than this page knows (', T.game, '). It should still work, but look the result over before you play on.'); } }
+  function ready() {
+    const to = direction(), title = nameOf(bay.save, bay.chars); fill($('ready-title'), soft(tidy(title, 80))); fill($('facts'), facts(info, !!bay.chars)); newer($('newer'));
+    $('offer').hidden = !to; $('nothing').hidden = !!to; $('loan').hidden = !(to === 'off' && info.needsLoan); $('work').hidden = true; $('offer-text').hidden = false; $('go').disabled = false;
+    if (to) {
+      const s = $('switch'); s.dataset.to = to; delete s.dataset.busy; delete s.dataset.wait; s.style.setProperty('--at', to === 'off' ? 0 : 1); $('go').textContent = to === 'off' ? 'Take the DLC out' : 'Put the DLC back';
+      $('offer-text').textContent = to === 'off' ? 'You get a new copy without the DLC. What belongs to the DLC is packed away inside it until you switch back.' : 'You get a new copy with the DLC. Everything that was packed away goes back to its place, and what the crew did in the meantime stays.';
+    } else { fill($('nothing'), el('strong', null, 'There is nothing to switch.'), ' This campaign doesn\u2019t use Home & Harbor, so nobody needs it to join.'); }
+    if (!$('loan').hidden) { sub = sub || spare; loanList(); } else if (spare) { notice(file(spare.name), ' was left out, it isn\u2019t needed here.'); } spare = null;
+    $('loan-say').hidden = true; show('ready');
+  }
+
+  // ------------------------------------------------------------------ a submarine to borrow
+  const ownSubs = () => info.subs.filter(s => !s.dlc && !s.current);
+  function loanList() {
+    const own = ownSubs(), list = []; fill($('loan-why'), who(info.sub), ' is built from Home & Harbor parts and can\u2019t sail without the DLC. It is packed away and comes back as it was. The crew and their things move to the submarine you pick here.');
+    own.forEach((s, i) => { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-' + i, value: String(i) }); if (i === 0 && !sub) { r.checked = true; } r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-' + i }, who(s.name), ', you own it'))); });
+    const input = el('input', { type: 'file', id: 'loan-file', className: 'away' }), button = el('label', { htmlFor: 'loan-file', className: own.length || sub ? 'btn' : 'btn main' }, 'Choose a .sub file'), chosen = el('span', { id: 'loan-chosen' }, sub ? file(sub.name) : own.length ? '' : el('span', { className: 'soft' }, 'For example Dugong.sub'));
+    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) { pickSub(f); } });
+    if (own.length) { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-other', value: 'file' }); r.checked = !!sub; r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-other' }, 'One from the game\u2019s folder'), input, button, chosen)); } else { list.push(el('p', null, 'Your crew owns no other submarine, so take one from the game\u2019s folder. Everyone who has the game has those.'), el('div', { className: 'option' }, input, button, chosen)); }
+    fill($('loan-list'), list); if (own.length || sub) { delete $('switch').dataset.wait; } else { $('switch').dataset.wait = ''; }
+  }
+  function pickSub(f) {
+    notice(); $('loan-say').hidden = true; if (!/\.sub$/i.test(f.name)) { loanSay(file(f.name), ' is not a submarine file. Those end in .sub.'); return; }
+    if (f.size > 1e8) { loanSay(file(f.name), ' is far too big for a submarine file.'); return; }
+    sub = f; loanList(); const r = $('loan-other'); if (r) { r.checked = true; } say(f.name + ' chosen.'); $('loan-file').focus();
+  }
+  function loanSay(...kids) { const p = $('loan-say'); fill(p, ...kids); p.hidden = false; p.scrollIntoView({ block: 'nearest' }); }
+  async function loanPicked() {
+    const r = document.querySelector('input[name="loan"]:checked'); if (r && r.value !== 'file') { return { name: ownSubs()[Number(r.value)].name }; }
+    if (!sub) { loanSay('Pick a submarine first.'); $('loan-file').focus(); return null; }
+    try { return { name: sub.name.replace(/\.sub$/i, ''), data: await sub.arrayBuffer() }; } catch (e) { loanSay('The browser can\u2019t read ', file(sub.name), '. Choose it again.'); return null; }
+  }
+
+  // ------------------------------------------------------------------ the switch
+  const STEPS = { off: ['Taking the DLC out', 'Testing that the DLC can come back', 'Packing the files'], on: ['Putting the DLC back', 'Checking the new save', 'Packing the files'] };
+  function paintSteps(to, at) { fill($('steps'), STEPS[to].map((t, i) => { const li = el('li', null, mark(i < at ? 'ok' : i === at ? 'busy' : 'wait', i === at), t); li.dataset.is = i < at ? 'done' : i === at ? 'now' : 'wait'; if (i === at) { li.setAttribute('aria-current', 'step'); } return li; })); if (STEPS[to][at]) { say('Step ' + (at + 1) + ' of 3: ' + STEPS[to][at] + '.'); } }
+  async function flip() {
+    if (working || !info) { return; } const to = direction(); if (!to) { return; } working = true; const my = ++turn; let loan;
+    if (to === 'off' && info.needsLoan) { loan = await loanPicked(); if (my !== turn) { return; } if (!loan) { working = false; return; } }
+    const s = $('switch'), move = n => s.style.setProperty('--at', to === 'off' ? n : 1 - n), name = newName(nameOf(bay.save, bay.chars), to), began = performance.now();
+    notice(); $('loan-say').hidden = true; $('loan').hidden = true; $('offer-text').hidden = true; $('work').hidden = false; s.dataset.busy = ''; $('go').disabled = true; paintSteps(to, 0); move(.3); $('work').focus({ preventScroll: true }); $('work').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    let out; try { out = await ask(to, { of: info.of, name, loan }, n => { if (my === turn) { paintSteps(to, n); move([.3, .6, .85][n]); } }); await rest(Math.max(0, 700 - (performance.now() - began))); } catch (e) {
+      if (my !== turn) { return; } working = false; if (e.stopped) { return; } if (!e.code) { broke(STEPS[to][0], e); return; }
+      if (loan && ['loan', 'loandlc', 'notsub', 'full'].includes(e.code)) {      // the save itself was read before, so it is the submarine
+        if (loan.data) { sub = null; } ready(); loanSay(e.message); return;
+      }
+      failed('This save can\u2019t be switched', [e.message]); return;
+    }
+    if (my !== turn) { return; } paintSteps(to, 3); move(1); await rest(450); if (my !== turn) { return; } working = false;
+    if (out.bad.length || !out.zip) { broke(STEPS[to][0], { message: 'The result did not pass its check.', list: out.bad }); return; }
+    done(to, name, out);
+  }
+  function cancel() { if (!working) { return; } turn++; stopWorker(); working = false; const again = bay; bay = { save: null, chars: null }; use(again); }
+
+  // ------------------------------------------------------------------ the result
+  const link = (a, name, data) => { const u = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' })); urls.push(u); a.href = u; a.download = name; };
+  const fold = (title, inside) => el('details', null, el('summary', null, title), inside);
+  const where = w => w === 'fitted' ? 'fitted' : w === 'sub' ? 'on board' : who(w);
+  function table(name, head, rows) { const max = 500; return el('div', { className: 'scroll', tabIndex: 0, role: 'region', 'aria-label': name }, el('table', null, el('thead', null, el('tr', null, head.map(h => el('th', { scope: 'col' }, h)))), el('tbody', null, rows.slice(0, max).map(r => el('tr', null, r.map(c => el('td', null, c)))), rows.length > max ? el('tr', null, el('td', { colSpan: head.length }, 'And ' + count(rows.length - max, 'more line.', 'more lines.'))) : ''))); }
+  function grouped(list, keys) {      // the same thing in the same place is one line with a number
+    const m = new Map(); for (const x of list) { const k = JSON.stringify(keys.map(n => x[n])); const g = m.get(k); if (g) { g.n++; g.inside += x.inside || 0; } else { m.set(k, { x, n: 1, inside: x.inside || 0 }); } }
+    const rank = w => w === 'sub' ? 2 : w === 'fitted' ? 1 : 0; return [...m.values()].sort((a, b) => rank(a.x.where) - rank(b.x.where) || (rank(a.x.where) ? label(a.x.id).localeCompare(label(b.x.id), 'en') : 0));
+  }
+  const times = (n, what) => n > 1 ? n.toLocaleString('en-US') + ' \u00d7 ' + what : what;
+  const kinds = ids => { const m = new Map(); for (const i of ids) { m.set(label(i), (m.get(label(i)) || 0) + 1); } return [...m].map(([l, n]) => times(n, l)); };
+  const lines = l => el('ul', null, l.slice(0, 300).map(x => el('li', null, x)), l.length > 300 ? el('li', null, 'and ' + (l.length - 300).toLocaleString('en-US') + ' more') : '');
+  const JOBS = { assistant: 'assistant', medicaldoctor: 'medical doctor', securityofficer: 'security officer', mechanic: 'mechanic', engineer: 'engineer', captain: 'captain' };
+
+  function sumOff(r, now) {
+    const stay = [], stand = [], away = [];
+    stay.push(el('p', null, 'The crew with all their experience and skills', Number.isFinite(now.bank) ? ', the ' + count(now.bank, 'mark', 'marks') + ' in the bank' : '', ', the map', now.place ? [' and your place on it (', who(now.place), ')'] : '', '. Everything that isn\u2019t from the DLC is as it was.'));
+    if (r.crated) { stay.push(el('p', null, count(r.crated, 'ordinary thing', 'ordinary things') + ' had to leave a DLC cabinet or limb. Look for ' + (r.crated === 1 ? 'it' : 'them') + ' where cargo is delivered.')); }
+    for (const x of r.subs || []) { if (x.how === 'loan') { stand.push(el('p', null, 'You sail ', who(x.to), ' until the DLC is back. ', count(x.moved, 'thing', 'things'), ' moved over from ', who(x.name), x.crates ? [', look for ', count(x.crates, 'crate', 'crates'), ' where cargo is delivered'] : '', '.')); } }
+    if (r.stands.length) { stand.push(fold(count(r.stands.length, 'part or piece of gear', 'parts and pieces of gear'), table('Stand-ins', ['From the DLC', 'For now', 'Where'], grouped(r.stands, ['id', 'to', 'where']).map(g => [times(g.n, label(g.x.id)), label(g.x.to), where(g.x.where)])))); }
+    if (r.places.length) { stand.push(fold(count(r.places.length, 'DLC place is an ordinary outpost', 'DLC places are ordinary outposts'), lines(r.places.map(p => [who(p.name), p.type === 'PlayerOutpost' ? ', your own outpost' : ''])))); }
+    if (r.jobs.length) { stand.push(fold(count(r.jobs.length, 'crew member does an ordinary job', 'crew members do an ordinary job'), lines(r.jobs.map(j => [who(j.who), ': ', JOBS[j.to] || tidy(j.to, 40)])))); }
+    const boats = (r.subs || []).map(x => x.name), more = [r.missions.length && count(r.missions.length, 'mission', 'missions'), r.cargo && count(r.cargo, 'ordered thing', 'ordered things') + ' still on the way', r.creatures && count(r.creatures, 'animal', 'animals'), r.conditions && count(r.conditions, 'health effect', 'health effects')].filter(x => x), inside = r.parked.reduce((n, x) => n + (x.inside || 0), 0);
+    if (boats.length) { away.push(el('p', null, boats.length === 1 ? 'The submarine ' : 'The submarines ', some(boats, 8))); }
+    if (r.parked.length) { away.push(fold(count(r.parked.length, 'thing', 'things') + (inside ? ', and ' + inside.toLocaleString('en-US') + ' more inside them' : ''), table('Packed away', ['From the DLC', 'Where it was'], grouped(r.parked, ['id', 'where']).map(g => [times(g.n, label(g.x.id)), where(g.x.where)])))); }
+    if (more.length) { away.push(el('p', null, and(more))); }
+    if (away.length || r.places.length || r.stands.length) { away.push(el('p', { className: 'soft' }, 'It all travels inside the new save, where it takes up ' + kb(r.parcel || 0) + '.')); } else { away.push(el('p', null, 'Nothing, there were no DLC things in this campaign.')); }
+    return [row('Stayed', stay), row('Got a stand-in', stand.length ? stand : el('p', null, 'Nothing needed one.')), row('Packed away', away)];
+  }
+  function sumOn(r, now) {
+    const back = [], look = [], owned = new Set(now.subs.map(s => s.name));
+    for (const x of r.subs || []) { back.push(el('p', null, x.to ? [...(x.current === false ? [who(x.name), ' is back in your list of submarines. You keep sailing ', who(now.sub), '.'] : ['You sail ', who(x.name), ' again.']), owned.has(x.to) ? '' : [' ', who(x.to), ' was only borrowed and is gone.'], x.moved ? [' ', count(x.moved, 'thing', 'things'), ' moved over', x.crates ? [', look for ', count(x.crates, 'crate', 'crates'), ' where cargo is delivered'] : '', '.'] : ''] : [who(x.name), ' is back.'])); }
+    const n = [r.back && count(r.back, 'thing', 'things') + ' that ' + (r.back === 1 ? 'was' : 'were') + ' packed away', r.stands && count(r.stands, 'part or piece of gear', 'parts and pieces of gear') + ' that had a stand-in', r.places && count(r.places, 'DLC place', 'DLC places') + ' on the map'].filter(x => x);
+    if (n.length) { back.push(el('p', null, and(n))); }
+    if (r.homeless.length) { look.push(fold(count(r.homeless.length, 'thing has lost its old place', 'things have lost their old place') + '. ' + (r.crates ? 'Look in ' + count(r.crates, 'crate', 'crates') : 'Look') + ' where cargo is delivered', lines(kinds(r.homeless)))); }
+    const yard = r.lost.filter(x => x.how === 'shipyard'), part = r.lost.filter(x => x.how === 'part'), left = r.lost.filter(x => x.how === 'borrowed'), nobody = r.lost.filter(x => x.how === 'person'), sold = r.lost.filter(x => x.how === 'sold');
+    if (yard.length) { look.push(fold(count(yard.length, 'part was', 'parts were') + ' replaced at a shipyard. You can fit ' + (yard.length === 1 ? 'it' : 'them') + ' there again for free', lines(kinds(yard.map(x => x.id))))); }
+    if (part.length) { look.push(fold(count(part.length, 'part belongs', 'parts belong') + ' to a replaced one and ' + (part.length === 1 ? 'comes' : 'come') + ' back with it', lines(kinds(part.map(x => x.id))))); }
+    if (left.length) { look.push(fold(count(left.length, 'part was', 'parts were') + ' built into the borrowed submarine and went away with it', lines(kinds(left.map(x => x.id))))); }
+    if (nobody.length) { look.push(el('p', null, count(nobody.length, 'job, order or health effect', 'jobs, orders or health effects') + ' from the DLC could not be given back, because the crew member is gone or a new character plays on: ', some([...new Set(nobody.map(x => x.who))], 8), '.')); }
+    if (sold.length) { look.push(fold(count(sold.length, 'DLC thing is', 'DLC things are') + ' gone, because the crew sold or used up what stood in for ' + (sold.length === 1 ? 'it' : 'them'), lines(kinds(sold.map(x => x.id))))); }
+    if (r.dropped.length) { look.push(el('p', null, count(r.dropped.length, 'mission is', 'missions are') + ' gone, because ' + (r.dropped.length === 1 ? 'it doesn\u2019t' : 'they don\u2019t') + ' exist with the DLC.')); }
+    if (r.changed) { look.push(el('p', null, count(r.changed, 'place', 'places') + ' turned into something else in the meantime. The DLC starts ' + (r.changed === 1 ? 'it' : 'them') + ' fresh.')); }
+    return [row('Stayed', el('p', null, r.fresh ? 'Everything. Nobody played in between, so this is exactly the save you had before you took the DLC out.' : 'Everything the crew did without the DLC: experience, money, missions and travel.')), row('Is back', back.length ? back : el('p', null, 'The DLC itself. Nothing else was packed away.')), look.length ? row('Have a look', look) : ''];
+  }
+  function done(to, name, out) {
+    const old = nameOf(bay.save, bay.chars), off = to === 'off'; forget(); link($('get-zip'), name + '.zip', out.zip); link($('get-save'), name + '.save', out.save); link($('get-chars'), name + '_CharacterData.xml', out.chars);
+    fill($('done-title'), soft(tidy(name, 110)), ' is ready'); $('done-lead').textContent = off ? 'Nobody needs Home & Harbor to play it.' : 'Home & Harbor is on again.';
+    fill($('get-zip-name'), file(name + '.zip'), ', ' + kb(out.zip.length)); fill($('get-save'), file(name + '.save'), el('span', null, kb(out.save.length))); fill($('get-chars'), file(name + '_CharacterData.xml'), el('span', null, kb(out.chars.length)));
+    $('proof').textContent = off ? 'Tested: switched back on, this copy turns into your old save again, byte for byte.' : 'Checked: everything is unpacked, and all parts of the new save fit together.';
+    fill($('todo'),
+      el('li', null, el('p', null, 'Unpack the zip and put both files into your Multiplayer folder, next to the old ones:'), folders('saves'), PHONE ? '' : el('p', { className: 'soft' }, TO_OPEN[SYSTEM]), el('p', null, 'If you are asked to replace a file, say no: a save with this name is already there. Move that one away first.')),
+      el('li', null, 'Keep your old save ', file(old), '. It is a separate campaign now, and your way back if you need one.'),
+      el('li', null, 'Start the game, open DLC in the main menu and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), '.'),
+      el('li', null, 'Host your campaign and load ', file(name), '. ', off ? 'The others join as usual, they need no files.' : ''),
+      el('li', null, off ? ['Want the DLC back later? Save, quit and drop the two files of ', file(name), ' in here. What you did in between stays.'] : ['Need it without the DLC again? Drop the two files of ', file(name), ' in here.']));
+    fill($('summary'), off ? sumOff(out.report, out.now) : sumOn(out.report, out.now)); show('done'); say(name + ' is ready.');
+  }
+
+  // ------------------------------------------------------------------ when it did not work
+  // A report is going to be public: players become "player 1", Steam numbers go
+  function nameless(text) {
+    ((info || {}).players || []).forEach((n, i) => { n = tidy(n, 200); if (n) { text = text.replace(new RegExp('(?<![\\p{L}\\p{N}])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'gu'), 'player ' + (i + 1)); } });
+    return text.replace(/STEAM_\d:\d:\d+|(?<!\d)7656119\d{10}(?!\d)/gi, 'a Steam number');
+  }
+  function failed(title, text, report) { $('fail-title').textContent = title; fill($('fail-text'), text); $('bug').hidden = $('bug-copy').hidden = !report; $('retry').classList.toggle('main', !report); if (report) { fill($('bug-ask'), 'That is a mistake in this tool, not in your save. Please report it at ', el('a', { href: REPO + '/issues', target: '_blank', rel: 'noopener noreferrer' }, soft(REPO.replace('https://', '') + '/issues')), ' and add the text below. Everybody can read it there, so don\u2019t attach your save: it has the names and Steam numbers of your crew in it.'); $('bug-text').value = nameless(report); } show('fail'); }
+  function broke(step, e) {
+    const i = info || {}, l = e.list || [];
+    failed('Something is wrong with this tool', 'The page stumbled over this save, so there is no download. Nothing in your save was changed.', ['Barotrauma DLC switch ' + T.version + ' (' + PARTS.stamp + ')', 'Step: ' + step, 'Problem: ' + e.message, ...l.slice(0, 20).map(x => '  ' + tidy(x, 400)), l.length > 20 ? '  and ' + (l.length - 20) + ' more' : '', e.stack ? tidy(e.stack, 900) : '', 'Save: game ' + tidy(i.version, 20) + ', DLC ' + (i.dlc ? 'on' : 'off') + (i.parked ? ' and parked' : '') + ', ' + count((i.players || []).length, 'player', 'players') + ', ' + count((i.subs || []).length, 'submarine', 'submarines') + (i.needsLoan ? ', DLC submarine' : ''), 'Browser: ' + navigator.userAgent].filter(x => x).join('\n'));
+  }
+
+  // ------------------------------------------------------------------ wiring
+  $('version').textContent = 'Version ' + T.version + ', made for Barotrauma ' + T.game + ' and Home & Harbor ' + T.dlc + '.';
+  fill($('where-files'), folders('saves'), PHONE ? '' : el('p', { className: 'soft' }, 'Quickest way: copy the path, press Choose files, ' + IN_PICKER[SYSTEM]));
+  fill($('where-subs'), folders('subs'), el('p', { className: 'soft' }, 'Not there? In Steam, right-click Barotrauma, choose Manage, then Browse local files. Open Content, then Submarines. On a Mac, right-click the Barotrauma app first, choose Show Package Contents, and open Contents, then MacOS.'));
+  paintBays();
+  const safely = f => (...a) => { try { const r = f(...a); if (r && r.catch) { r.catch(e => broke('Showing the page', e)); } } catch (e) { broke('Showing the page', e); } };
+  $('pick').addEventListener('change', safely(e => { const l = [...e.target.files]; e.target.value = ''; return take(l); }));
+  $('zone').addEventListener('click', e => { if ($('choose').hidden && !e.target.closest('label, input, button, a') && !String(getSelection())) { $('pick').click(); } });
+  $('go').addEventListener('click', safely(flip)); $('cancel').addEventListener('click', safely(cancel)); $('bug-copy').addEventListener('click', () => copy($('bug-copy'), $('bug-text')));
+  for (const id of ['other', 'again', 'retry']) { $(id).addEventListener('click', safely(restart)); }
+  // the whole window takes files, so that a near miss doesn't make the browser open the file and lose the page
+  let hover = 0; const files = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  addEventListener('dragover', e => { e.preventDefault(); if (!files(e)) { e.dataTransfer.dropEffect = 'none'; return; } e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dragging'); clearTimeout(hover); hover = setTimeout(() => document.body.classList.remove('dragging'), 600); });
+  addEventListener('drop', safely(e => {
+    e.preventDefault(); clearTimeout(hover); document.body.classList.remove('dragging'); if (!files(e)) { return undefined; }
+    const isFolder = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const x = i.webkitGetAsEntry && i.webkitGetAsEntry(); return !!(x && x.isDirectory); });
+    return take([...e.dataTransfer.files].map((f, i) => isFolder[i] ? { file: f, name: f.name, kind: 'folder' } : f));
+  }));
+
+  if (!window.Worker || !window.CompressionStream || !window.DecompressionStream || !Blob.prototype.arrayBuffer) { $('zone').querySelector('.pick').hidden = true; notice('This browser is too old for this page. Use a current Chrome, Edge, Firefox or Safari (16.4 or newer).'); return; }
+  try { startWorker(); } catch (e) { cannotStart(); }
+})();
+</script>
+</body>
+</html>
