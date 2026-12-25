@@ -2,7 +2,7 @@
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-71HnA6MPW8vg743Ke17yUXU+SPo89lIW+5bUgwOHTo0='; style-src 'sha256-RPoRwmnjK/JWzzoprAqlWAlehyKiS0d69EUV2DxmFMA='; worker-src blob:; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types dlc-switch">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KlK69GivHlIQca9V4KqGAHRn+rdYTi6Gg+6td53a6YY='; style-src 'sha256-RPoRwmnjK/JWzzoprAqlWAlehyKiS0d69EUV2DxmFMA='; worker-src blob:; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types dlc-switch">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
@@ -476,7 +476,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     fill($('get-zip-name'), file(name + '.zip'), ' (' + kb(out.zip.length) + ')'); fill($('get-save'), file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
     $('proof').textContent = off ? 'Verified: round-trip restore matches the original save byte for byte.' : 'Verified: stored data restored, no broken links in the save.';
     fill($('todo'),
-      el('li', null, el('p', null, 'Extract both files into your Multiplayer folder:'), folders('saves'), PHONE ? '' : el('p', null, TO_OPEN[SYSTEM]), el('p', null, 'Do not overwrite an existing save with the same name.')),
+      el('li', null, el('p', null, 'Extract both files directly into your Multiplayer folder. The game does not look in subfolders, and "Extract All" on Windows makes one:'), folders('saves'), PHONE ? '' : el('p', null, TO_OPEN[SYSTEM]), el('p', null, 'Do not overwrite an existing save with the same name.')),
       el('li', null, 'Keep ', file(old), ' as your backup.'),
       el('li', null, 'Launch Barotrauma, open DLC in the main menu, and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), '.'),
       el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : ''),

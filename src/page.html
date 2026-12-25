@@ -476,7 +476,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     fill($('get-zip-name'), file(name + '.zip'), ' (' + kb(out.zip.length) + ')'); fill($('get-save'), file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
     $('proof').textContent = off ? 'Verified: round-trip restore matches the original save byte for byte.' : 'Verified: stored data restored, no broken links in the save.';
     fill($('todo'),
-      el('li', null, el('p', null, 'Extract both files into your Multiplayer folder:'), folders('saves'), PHONE ? '' : el('p', null, TO_OPEN[SYSTEM]), el('p', null, 'Do not overwrite an existing save with the same name.')),
+      el('li', null, el('p', null, 'Extract both files directly into your Multiplayer folder. The game does not look in subfolders, and "Extract All" on Windows makes one:'), folders('saves'), PHONE ? '' : el('p', null, TO_OPEN[SYSTEM]), el('p', null, 'Do not overwrite an existing save with the same name.')),
       el('li', null, 'Keep ', file(old), ' as your backup.'),
       el('li', null, 'Launch Barotrauma, open DLC in the main menu, and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), '.'),
       el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : ''),
