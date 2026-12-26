@@ -7,8 +7,8 @@ Some of my crew have Home & Harbor and some don't. With this page we can play th
 Unofficial fan tool, not affiliated with the developers of Barotrauma.
 
 ## How it goes
-1. Save and quit. Drop `NAME.save` and `NAME_CharacterData.xml` into the page, it tells you which folder they are in.
-2. Download the new pair and put it next to the old one. The old save stays as it is.
+1. Save and quit. Load your campaign on the page: it tells you which folder it is in, and you can also drag that whole folder onto it.
+2. Download the two new files and move them next to the old ones, not into a subfolder. The old save stays as it is.
 3. Turn the DLC off in the main menu, host, and load the new save. The others join as usual and need no files.
 4. When everybody has the DLC, drop the newest pair in again and the page puts it back.
 

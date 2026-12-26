@@ -19,8 +19,17 @@
 [hidden] { display: none !important; }
 body { background: #181818; margin: 12px 16px 40px; max-width: 44rem; font: .9rem/1.4 Arial, Helvetica, sans-serif; }
 header { padding-bottom: .5rem; margin-bottom: 1rem; border-bottom: 1px solid #333; }
-footer { margin-top: 2rem; padding-top: .6rem; border-top: 1px solid #333; color: #9e9e9e; font-size: .85rem; }
-#ask { margin-top: 1.6rem; padding-top: .2rem; border-top: 1px solid #2c2c2c; }
+.start { margin: 22vh auto 40px; padding: 0 16px; text-align: center; }
+.start header { border: 0; margin: 0 0 1.2rem; padding: 0; }
+.start h1 { font-size: 2.1rem; }
+.start #pick { font-size: 0; }      /* the unseen "No file chosen" would push the button aside */
+.start .choose button { margin-left: auto; margin-right: auto; }
+.start #pick::file-selector-button { font-size: 1.05rem; padding: .5rem 1.4rem; margin: 0; cursor: pointer; }
+#help > :not(summary) { text-align: left; }
+.start .bays { display: inline-block; text-align: left; }
+#help summary { display: inline-block; }
+@media (max-height: 34rem), (max-width: 34rem) { .start { margin-top: 3rem; } }
+#ask { margin-top: 2.5rem; }
 h1, h2, h3, legend { color: #eee; }
 h1 { font-size: 1.45rem; margin: 0 0 .35rem; }
 h2 { font-size: 1.1rem; margin: 1.1rem 0 .4rem; }
@@ -70,11 +79,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: monospace; }
 </style>
 </head>
-<body>
+<body class="start">
 <div class="page">
   <header>
     <h1>Barotrauma DLC switch</h1>
-    <p>Strips Home &amp; Harbor from a copy of your multiplayer save so players without the DLC can join, and restores it later.</p>
+    <p>Play a Home &amp; Harbor campaign with friends who don't have the DLC.</p>
   </header>
 
   <main>
@@ -85,8 +94,8 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     <!-- 1. the files -->
     <section id="files" aria-labelledby="files-title">
       <div id="zone">
-        <h2 id="files-title" tabindex="-1">Campaign files</h2>
-        <ul class="bays">
+        <h2 id="files-title" tabindex="-1" class="away">Load your campaign</h2>
+        <ul class="bays" id="bays" hidden>
           <li class="bay" id="bay-save"></li>
           <li class="bay" id="bay-chars"></li>
         </ul>
@@ -94,8 +103,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
         <p id="files-hint" hidden></p>
         <p class="pick"><input type="file" id="pick" aria-label="Choose files" multiple></p>
       </div>
-      <p>Choose or drop both files. Quit the game first. Host's save folder:</p>
-      <div id="where-files"></div>
+      <p id="hint"></p>
     </section>
 
     <!-- 2. what is in the save, and the switch -->
@@ -127,11 +135,12 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     <section id="done" aria-labelledby="done-title" hidden>
       <h2 id="done-title" tabindex="-1"></h2>
       <p id="done-lead"></p>
-      <p><a id="get-zip">Download zip</a> <span id="get-zip-name"></span></p>
-      <p id="each-title">Or separately: <a id="get-save"></a>, <a id="get-chars"></a></p>
+      <p><button type="button" id="get-both">Download both files</button></p>
+      <p id="each-title">If only one arrives: <a id="get-save"></a>, <a id="get-chars"></a>, <a id="get-zip"></a></p>
       <p id="proof"></p>
       <h3>Using the new save</h3>
       <ol class="todo" id="todo"></ol>
+      <p id="later"></p>
       <h3>Changes</h3>
       <dl class="summary" id="summary"></dl>
       <p><button type="button" class="plain" id="again">Switch another save</button></p>
@@ -149,7 +158,10 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     </section>
 
     <section id="ask" aria-labelledby="ask-title">
-      <h2 id="ask-title">Notes</h2>
+      <h2 id="ask-title" class="away">Help</h2>
+      <details id="help">
+      <summary>Help</summary>
+      <div id="where-files"></div>
       <ul>
         <li>Host only. On a rented server, grab the files from the server.</li>
         <li>Runs locally in your browser; nothing is uploaded and your original save is not changed. Keep the old save as a backup.</li>
@@ -157,13 +169,11 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
         <li>DLC data is stored inside the new save. Progress made without the DLC carries over when you restore it.</li>
         <li>Mods that need Home &amp; Harbor themselves are not supported. Single-player saves do not work.</li>
         <li>Report bugs <a href="https://github.com/garrethcline/barotrauma-dlc-switch/issues" target="_blank" rel="noopener noreferrer">on GitHub</a>. Do not post saves publicly; they contain crew names and Steam IDs.</li>
+        <li><span id="version"></span> <a href="https://github.com/garrethcline/barotrauma-dlc-switch" target="_blank" rel="noopener noreferrer">Source code</a>. Not made by the Barotrauma developers.</li>
       </ul>
+      </details>
     </section>
   </main>
-
-  <footer>
-    <p><span id="version"></span> <a href="https://github.com/garrethcline/barotrauma-dlc-switch" target="_blank" rel="noopener noreferrer">Source code</a>. Not made by the Barotrauma developers.</p>
-  </footer>
 </div>
 
 <script type="application/json" id="parts">{"stamp":{{STAMP}},"tables":{{TABLES}},"core":{{CORE}}}</script>
@@ -251,17 +261,20 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     saves: { Windows: '%localappdata%\\Daedalic Entertainment GmbH\\Barotrauma\\Multiplayer', Mac: '~/Library/Application Support/Daedalic Entertainment GmbH/Barotrauma/Multiplayer', Linux: '~/.local/share/Daedalic Entertainment GmbH/Barotrauma/Multiplayer' },
     subs: { Windows: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Barotrauma\\Content\\Submarines', Mac: '~/Library/Application Support/Steam/steamapps/common/Barotrauma/Barotrauma.app/Contents/MacOS/Content/Submarines', Linux: '~/.local/share/Steam/steamapps/common/Barotrauma/Content/Submarines' },
   };
-  const IN_PICKER = { Windows: 'paste the path into "File name" and press Enter.', Mac: 'press Cmd+Shift+G and paste the path.', Linux: 'press Ctrl+L and paste the path.' };
-  const TO_OPEN = { Windows: 'Paste the path into Explorer\'s address bar.', Mac: 'In Finder, press Cmd+Shift+G and paste the path.', Linux: 'In your file manager, press Ctrl+L and paste the path.' };
+  const IN_PICKER = { Windows: 'Paste it into "File name" and press Enter.', Mac: 'Press Cmd+Shift+G, paste it and press Enter.', Linux: 'Press Ctrl+L, paste it and press Enter.' };
+  const TO_OPEN = { Windows: 'Its path is copied already: paste it into Explorer\'s address bar.', Mac: 'Its path is copied already: in Finder, press Cmd+Shift+G and paste it.', Linux: 'Its path is copied already: in your file manager, press Ctrl+L and paste it.' };
   async function copy(button, from) {
     const text = from.value === undefined ? from.textContent : from.value, was = button.textContent; let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { if (from.select) { from.select(); } else { getSelection().selectAllChildren(from); } try { ok = document.execCommand('copy'); } catch (x) { ok = false; } }
     const keys = SYSTEM === 'Mac' ? 'Command+C' : 'Ctrl+C'; button.textContent = ok ? 'Copied' : 'Press ' + keys; say(ok ? 'Copied.' : 'Selected. Press ' + keys + ' to copy.'); setTimeout(() => { button.textContent = was; }, 2000);
   }
   function folders(which) {      // the visitor's own system first
-    const list = Object.entries(FOLDERS[which]).sort((a, b) => (b[0] === SYSTEM) - (a[0] === SYSTEM));
-    return el('ul', { className: 'folders' }, list.map(([system, path]) => { const code = el('code', null, path.match(/[^\\/]*[\\/]?/g).map(x => x ? [x, el('wbr')] : '')), b = el('button', { type: 'button', 'aria-label': 'Copy the ' + system + ' path' }, 'Copy'); b.addEventListener('click', () => copy(b, code)); return el('li', null, system + ': ', code, ' ', b); }));
+    const list = Object.entries(FOLDERS[which]).sort((a, b) => (b[0] === SYSTEM) - (a[0] === SYSTEM)), line = ([system, path], i) => { const code = el('code', null, path.match(/[^\\/]*[\\/]?/g).map(x => x ? [x, el('wbr')] : '')), b = el('button', { type: 'button', 'aria-label': 'Copy the ' + system + ' path' }, 'Copy'); b.addEventListener('click', () => copy(b, code)); return el(i ? 'li' : 'p', null, i ? system + ': ' : '', code, ' ', b); };
+    return el('div', { className: 'folders' }, line(list[0], 0), el('details', null, el('summary', null, 'Not on ' + SYSTEM + '?'), el('ul', null, list.slice(1).map((x, i) => line(x, i + 1)))));
   }
+
+  // a click on a file button also copies the folder, so that it only has to be pasted
+  function hand(which) { if (!PHONE) { try { navigator.clipboard.writeText(FOLDERS[which][SYSTEM]).catch(() => {}); } catch (e) { /* the path is on the page as well */ } } }
 
   // ------------------------------------------------------------------ talking to the worker
   let LOCK = { createScriptURL: u => u }; try { if (window.trustedTypes) { LOCK = trustedTypes.createPolicy('dlc-switch', LOCK); } } catch (e) { /* somebody else's page around this one: starting the worker will tell */ }
@@ -296,7 +309,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   // ------------------------------------------------------------------ the page: one part of it is showing at a time
   let bay = { save: null, chars: null }, odd = '', info = null, sub = null, spare = null, turn = 0, working = false, urls = [];
   function show(id, quiet) {
-    for (const s of ['files', 'ready', 'done', 'fail']) { $(s).hidden = s !== id; } $('ask').hidden = id !== 'files'; if (quiet) { return; }
+    for (const s of ['files', 'ready', 'done', 'fail']) { $(s).hidden = s !== id; } $('ask').hidden = id !== 'files'; document.body.classList.toggle('start', id === 'files'); if (quiet) { return; }
     const t = $(id + '-title'); t.focus({ preventScroll: true }); const y = $(id).getBoundingClientRect().top; if (y < 0 || y > innerHeight * .4) { $(id).scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); }
   }
   const showing = id => !$(id).hidden;
@@ -306,18 +319,18 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   const HINT = { notsave: 'Needs a .save file from the Multiplayer folder.', damaged: 'Try copying it again or use a backup.', xml: 'Try copying it again or use a backup.', notchars: '' };
   function paintBay(kind, is, name, ...note) { const b = $('bay-' + kind); b.dataset.is = is; fill(b, el('p', { className: 'bay-name' }, file(name)), ' ', el('p', { className: 'bay-note' }, ...note)); }
   function paintBays(busy) {
-    const { save, chars } = bay, hint = $('files-hint'); hint.hidden = true;
+    const { save, chars } = bay, hint = $('files-hint'); hint.hidden = true; $('bays').hidden = !save && !chars;
     const other = { save: chars && (chars.base + '.save'), chars: save && (save.base + save.copy + '_CharacterData.xml') };
     for (const [kind, blank, what] of [['save', 'NAME.save', '(campaign)'], ['chars', 'NAME_CharacterData.xml', '(crew characters)']]) {
       const b = bay[kind], partner = kind === 'save' ? 'chars' : 'save';
       if (b && b.bad) { paintBay(kind, 'bad', b.name, ...b.bad); } else if (b && odd === kind) { paintBay(kind, 'bad', b.name, 'Does not match ', file(bay[partner].name), '. Expected ', file(other[kind]), '.'); } else if (b) { paintBay(kind, busy ? 'busy' : 'ok', b.name, busy ? 'reading...' : 'OK'); } else if (bay[partner] && !bay[partner].bad) { paintBay(kind, 'empty', other[kind], 'missing (same folder).'); } else { paintBay(kind, 'empty', blank, what); }
     }
     if (odd) { hint.hidden = false; hint.textContent = 'Both filenames must share the same prefix.'; }
-    $('files-title').textContent = save || chars ? (odd ? 'Files do not match' : (save && save.bad) || (chars && chars.bad) ? 'Could not read files' : save && chars ? 'Reading files' : 'Need the other file') : PHONE ? 'Select campaign files' : 'Campaign files';
+    $('files-title').textContent = save || chars ? (odd ? 'Files do not match' : (save && save.bad) || (chars && chars.bad) ? 'Could not read files' : save && chars ? 'Reading files' : 'Need the other file') : 'Load your campaign'; $('files-title').classList.toggle('away', !save && !chars);
   }
 
   // ------------------------------------------------------------------ files come in
-  const WHY = { archive: ' is an archive. Extract it first.', sub: ' is a .sub file. Load the campaign files first.', xml: ' is not the character file (must end in _CharacterData.xml).', folder: ' is a folder. Select the two files inside it.', other: ' is not a save or character file.' };
+  const WHY = { archive: ' is an archive. Extract it first.', sub: ' is a .sub file. Load the campaign files first.', xml: ' is not the character file (must end in _CharacterData.xml).', folder: ' has no campaign in it. The folder to load is Multiplayer.', other: ' is not a save or character file.' };
   async function take(list) {
     if (working) { notice('Switch in progress. Click Cancel to stop.'); return; } notice();
     const all = list.map(f => f.kind ? f : sort(f)), S = all.filter(f => f.kind === 'save'), C = all.filter(f => f.kind === 'chars'), X = all.filter(f => f.kind !== 'save' && f.kind !== 'chars'); if (!all.length) { return; }
@@ -336,13 +349,13 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     const left = all.filter(f => f !== next.save && f !== next.chars && f.file !== spare); if (left.length && !(C.length > 1 && !next.chars)) { notice(left.length > 2 ? count(left.length, 'extra file', 'extra files') + ' ignored.' : [and(left.map(f => file(f.name))), ' ignored.']); }
     use(next);
   }
-  function choosing(on) { $('choose').hidden = !on; $('zone').classList.toggle('choosing', on); }
+  function choosing(on) { $('choose').hidden = !on; $('hint').hidden = on; $('zone').classList.toggle('choosing', on); }
   function choose(list) {
     bay = { save: null, chars: null }; paintBays(); show('files', true);
-    list.sort((a, b) => b.save.file.lastModified - a.save.file.lastModified); $('files-title').textContent = 'Select a campaign';
+    list.sort((a, b) => b.save.file.lastModified - a.save.file.lastModified); $('files-title').textContent = 'Select a campaign'; $('files-title').classList.remove('away');
     const buttons = list.slice(0, 40).map(p => { const d = day(p.save.file.lastModified), b = el('button', { type: 'button' }, file(nameOf(p.save, p.chars)), d ? el('span', null, ' saved ' + d) : ''); b.addEventListener('click', () => { notice(); use(p); }); return b; });
     const other = el('button', { type: 'button', className: 'plain' }, 'Use other files'); other.addEventListener('click', restart);
-    fill($('choose'), el('p', null, 'Found ', count(list.length, 'campaign', 'campaigns'), ' (newest first). Pick one:'), el('div', { className: 'choose' }, buttons), list.length > buttons.length ? el('p', null, 'Only the newest ' + buttons.length + ' are listed.') : '', other); choosing(true); $('files-title').focus();
+    fill($('choose'), el('p', null, 'Found ', count(list.length, 'campaign', 'campaigns'), ', newest first:'), el('div', { className: 'choose' }, buttons), list.length > buttons.length ? el('p', null, 'Only the newest ' + buttons.length + ' are listed.') : '', other); choosing(true); $('files-title').focus();
   }
   async function use(next) {
     const my = ++turn; bay = { save: next.save || null, chars: next.chars || null }; choosing(false); show('files', true);
@@ -387,7 +400,8 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   function loanList() {
     const own = ownSubs(), list = []; fill($('loan-why'), who(info.sub), ' uses Home & Harbor parts and cannot load without the DLC. It will be stored while the crew and items move to a temporary sub.');
     own.forEach((s, i) => { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-' + i, value: String(i) }); if (i === 0 && !sub) { r.checked = true; } r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-' + i }, who(s.name), ' (owned)'))); });
-    const input = el('input', { type: 'file', id: 'loan-file', 'aria-label': 'Choose a .sub file' }), button = '', chosen = el('span', { id: 'loan-chosen' }, sub ? file(sub.name) : own.length ? '' : el('span', null, 'e.g. Dugong.sub'));
+    const input = el('input', { type: 'file', id: 'loan-file', accept: PHONE ? '' : '.sub', 'aria-label': 'Choose a .sub file' }), button = '', chosen = el('span', { id: 'loan-chosen' }, sub ? file(sub.name) : own.length ? '' : el('span', null, 'e.g. Dugong.sub'));
+    input.addEventListener('click', () => hand('subs'));
     input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) { pickSub(f); } });
     if (own.length) { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-other', value: 'file' }); r.checked = !!sub; r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-other' }, 'Use a .sub file from the game folder'), input, button, chosen)); } else { list.push(el('p', null, 'No other owned non-DLC sub found. Pick a vanilla .sub file from the game folder:'), el('div', { className: 'option' }, input, button, chosen)); }
     fill($('loan-list'), list); 
@@ -473,14 +487,13 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   function done(to, name, out) {
     const old = nameOf(bay.save, bay.chars), off = to === 'off'; forget(); link($('get-zip'), name + '.zip', out.zip); link($('get-save'), name + '.save', out.save); link($('get-chars'), name + '_CharacterData.xml', out.chars);
     fill($('done-title'), soft(tidy(name, 110)), ' is ready'); $('done-lead').textContent = off ? 'Home & Harbor removed.' : 'Home & Harbor restored.';
-    fill($('get-zip-name'), file(name + '.zip'), ' (' + kb(out.zip.length) + ')'); fill($('get-save'), file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
+    fill($('get-zip'), 'both as a zip'); fill($('get-save'), file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
     $('proof').textContent = off ? 'Verified: round-trip restore matches the original save byte for byte.' : 'Verified: stored data restored, no broken links in the save.';
     fill($('todo'),
-      el('li', null, el('p', null, 'Extract both files directly into your Multiplayer folder. The game does not look in subfolders, and "Extract All" on Windows makes one:'), folders('saves'), PHONE ? '' : el('p', null, TO_OPEN[SYSTEM]), el('p', null, 'Do not overwrite an existing save with the same name.')),
-      el('li', null, 'Keep ', file(old), ' as your backup.'),
-      el('li', null, 'Launch Barotrauma, open DLC in the main menu, and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), '.'),
-      el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : ''),
-      el('li', null, off ? ['To restore the DLC later, save, quit, and load ', file(name), ' here again.'] : ['To remove the DLC again, load ', file(name), ' here.']));
+      el('li', null, el('p', null, 'Move both files from your downloads into the save folder, not into a subfolder. ', PHONE ? '' : TO_OPEN[SYSTEM]), folders('saves')),
+      el('li', null, 'Start Barotrauma, open DLC in the main menu, and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), '.'),
+      el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : ''));
+    fill($('later'), file(old), ' is unchanged, keep it as your backup. ', off ? ['To restore the DLC later, load ', file(name), ' on this page.'] : ['To remove the DLC again, load ', file(name), ' on this page.'], ' If you are asked to overwrite a save, say no.');
     fill($('summary'), off ? sumOff(out.report, out.now) : sumOn(out.report, out.now)); show('done'); say(name + ' is ready.');
   }
 
@@ -498,20 +511,33 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
 
   // ------------------------------------------------------------------ wiring
   $('version').textContent = 'Version ' + T.version + ', Barotrauma ' + T.game + ', Home & Harbor ' + T.dlc + '.';
-  fill($('where-files'), folders('saves'), PHONE ? '' : el('p', null, 'In the file dialog, ' + IN_PICKER[SYSTEM]));
-  fill($('where-subs'), folders('subs'), el('p', null, 'Or in Steam: Barotrauma > Manage > Browse local files > Content/Submarines (Mac: Show Package Contents > Contents/MacOS/Content/Submarines).'));
+  if (!PHONE) { fill($('hint'), 'Clicking copies the path of your save folder. ', { Windows: 'Paste it, press Enter, select all files.', Mac: 'Press Cmd+Shift+G, paste it, press Enter, select all files.', Linux: 'Press Ctrl+L, paste it, press Enter, select all files.' }[SYSTEM]); }
+  fill($('where-files'), PHONE ? [el('p', null, 'The files are on the host\'s computer, in this folder:'), folders('saves')] : [
+    el('ol', null, el('li', null, 'Quit the game, then click the button above. It also copies the path of the save folder.'), el('li', null, IN_PICKER[SYSTEM]), el('li', null, 'Select all files (' + (SYSTEM === 'Mac' ? 'Cmd' : 'Ctrl') + '+A) and click Open. With more than one campaign you get a list.')),
+    el('p', null, 'Or drag the whole Multiplayer folder onto this page. The save folder:'), folders('saves')]);
+  fill($('where-subs'), PHONE ? '' : el('p', null, 'The button also copies this path. ' + IN_PICKER[SYSTEM]), folders('subs'), el('p', null, 'Or in Steam: Barotrauma > Manage > Browse local files > Content/Submarines (Mac: Show Package Contents > Contents/MacOS/Content/Submarines).'));
   paintBays();
   const safely = f => (...a) => { try { const r = f(...a); if (r && r.catch) { r.catch(e => broke('Showing the page', e)); } } catch (e) { broke('Showing the page', e); } };
+  if (!PHONE) { $('pick').accept = '.save,.xml'; } $('pick').addEventListener('click', () => hand('saves'));
+  $('get-both').addEventListener('click', () => { hand('saves'); $('get-save').click(); setTimeout(() => { if ($('get-chars').href) { $('get-chars').click(); } }, 400); });      // some browsers drop the second of two at once
   $('pick').addEventListener('change', safely(e => { const l = [...e.target.files]; e.target.value = ''; return take(l); }));
   $('go').addEventListener('click', safely(flip)); $('cancel').addEventListener('click', safely(cancel)); $('bug-copy').addEventListener('click', () => copy($('bug-copy'), $('bug-text')));
   for (const id of ['other', 'again', 'retry']) { $(id).addEventListener('click', safely(restart)); }
   // the whole window takes files, so that a near miss doesn't make the browser open the file and lose the page
   let hover = 0; const files = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  const list = dir => new Promise((yes, no) => { const r = dir.createReader(), l = [], more = () => r.readEntries(x => { if (x.length) { l.push(...x); more(); } else { yes(l); } }, no); more(); });      // comes in portions of 100
+  async function inside(dir) {      // the campaigns in a folder, or in the Multiplayer folder in it
+    try {
+      const l = await list(dir), f = l.filter(x => x.isFile && ['save', 'chars'].includes(sort({ name: x.name }).kind) && !/^\./.test(x.name)), deeper = l.find(x => x.isDirectory && /^multiplayer$/i.test(x.name));
+      if (f.length) { return await Promise.all(f.map(x => new Promise((yes, no) => x.file(yes, no)))); } if (deeper) { return await inside(deeper); }
+    } catch (e) { /* the same words as for an empty one */ }
+    return [{ file: null, name: dir.name, kind: 'folder' }];
+  }
   addEventListener('dragover', e => { e.preventDefault(); if (!files(e)) { e.dataTransfer.dropEffect = 'none'; return; } e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dragging'); clearTimeout(hover); hover = setTimeout(() => document.body.classList.remove('dragging'), 600); });
   addEventListener('drop', safely(e => {
     e.preventDefault(); clearTimeout(hover); document.body.classList.remove('dragging'); if (!files(e)) { return undefined; }
-    const isFolder = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const x = i.webkitGetAsEntry && i.webkitGetAsEntry(); return !!(x && x.isDirectory); });
-    return take([...e.dataTransfer.files].map((f, i) => isFolder[i] ? { file: f, name: f.name, kind: 'folder' } : f));
+    const dirs = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const x = i.webkitGetAsEntry && i.webkitGetAsEntry(); return x && x.isDirectory ? x : null; }), all = [...e.dataTransfer.files];
+    return dirs.some(x => x) ? Promise.all(all.map((f, i) => dirs[i] ? inside(dirs[i]) : [f])).then(l => take(l.flat())) : take(all);
   }));
 
   if (!window.Worker || !window.CompressionStream || !window.DecompressionStream || !Blob.prototype.arrayBuffer) { $('zone').querySelector('.pick').hidden = true; notice('Unsupported browser. Requires current Chrome, Edge, Firefox, or Safari 16.4+.'); return; }
