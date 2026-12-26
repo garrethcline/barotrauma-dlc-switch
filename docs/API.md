@@ -1,6 +1,6 @@
 # Using core.js
 
-`core.js` does all the work. It knows nothing about pages, files or the network: bytes in, bytes out. `tables.json` holds the names it needs. Works in current browsers and in Node 18 or newer. This is about version 1.2 (`tables.version`).
+`core.js` does all the work. It knows nothing about pages, files or the network: bytes in, bytes out. `tables.json` holds the names it needs. Works in current browsers and in Node 18 or newer. This is about version 1.3 (`tables.version`).
 
 ```js
 // browser: core.js defines the global function makeSwitch      Node: const makeSwitch = require('./core.js')
@@ -18,9 +18,9 @@ All four are asynchronous. With a save of 400 KB each takes half a second to a s
 When a result may be handed out: after `off()` if `report.left` is empty and `prove()` gives `[]`, after `on()` if `report.checks` is empty. The page also opens every new save once more with `inspect()`. If one of these is not right, it gives out no file and asks for a bug report.
 
 ## inspect
-`{ dlc, parked, needsLoan, loan, version, newer, when, sub, subs, players, packs, bank, place, seed }`
+`{ dlc, parked, had, needsLoan, loan, version, newer, when, sub, subs, players, packs, bank, place, seed }`
 - `dlc`: the save's mod list contains Home & Harbor. `parked`: it carries parked DLC things.
-- What to offer: `parked` is true: only `on()`, also if `dlc` is true (then the save was played with the DLC left on). `parked` false and `dlc` true: only `off()`. Both false: nothing to do, say so.
+- What to offer: `parked` is true: only `on()`, also if `dlc` is true (then the save was played with the DLC left on). `parked` false and `dlc` true: only `off()`. Both false: nothing to do, say so. `had`: both are false, but the save still has traces of the DLC: the game has saved it without the DLC, so the DLC things are gone from it. Then name the game's own backups and the old copy.
 - `needsLoan`: the submarine the crew sails now is built from walls of the DLC, `off()` needs `loan`. DLC devices alone don't count.
 - `subs`: `[{ name, dlc, current, tier }]`, the submarines the crew owns. `dlc`: built from walls of the DLC, so it can't exist without it. `sub`: the current one. `tier`: 1 to 3, in the game "Tier I" to "Tier III": what the submarine says, or by its price if it says nothing (more than 10,000 marks: 2, more than 20,000: 3). A submarine's class is something else.
 - `loan`: only when `parked`. `{ from, to }` if a submarine was borrowed: `from` is parked, `to` was borrowed for it (the crew may sail a third one by now, see `sub`). Otherwise null.
@@ -39,19 +39,20 @@ One from a file must not have a higher tier than the crew's own submarine. If it
 | `places` | `[{ name, type, i }]` DLC places that are ordinary outposts for now. `PlayerOutpost` is an outpost the crew owns |
 | `stands` | `[{ id, to, where }]` DLC part and the vanilla part standing in for it. `where`: `sub` (in a container on board), `fitted` (on board and in no container) or a person's name |
 | `parked` | `[{ id, where, inside }]` DLC things packed away. `where`: `fitted` (built in), `sub` (anywhere else on board) or a person's name. `inside` = how many more things were in it, missing for what somebody carries |
-| `missions`, `cargo`, `conditions`, `creatures`, `wires` | mission ids, number of bought things on their way, number of conditions, number of animals, number of ordinary wires packed with the DLC parts they connected |
+| `missions`, `cargo`, `conditions`, `creatures`, `hires`, `wires` | mission ids, number of bought things on their way, number of conditions, number of animals, number of the DLC's people who are hired but have not come on board yet, number of ordinary wires packed with the DLC parts they connected |
 | `crated` | number of ordinary things that lay where the vanilla part has no room for them (in DLC storage, in a limb, in a pocket from a mod). They are in a crate where cargo is delivered for now, or beside it if they are too big for a crate |
 | `jobs` | `[{ who, from, to }]` |
-| `subs` | `[{ name, how: 'parked' }]` or `[{ name, how: 'loan', to, crates, moved }]` |
+| `subs` | `[{ name, how: 'parked' }]` or `[{ name, how: 'loan', to, crates, moved, left }]`. `left`: from a file only, so many things that lay about in it stayed out |
 | `parcel` | size of the parcel in characters |
 | `state` | the same facts as `inspect()`, for the new save, without `loan` |
 | `left` | must be empty. If not, don't offer the download and ask for a bug report |
+| `mods` | how many mods are in the save's list besides the game and the DLC. What a mod only brings along with the DLC is lost, and nobody can tell from the save which things those are, so say it |
 | `notes` | always empty, not used |
 
 Worth telling the crew, all of it in `stands`:
 - `cuttinglaserloader`, `swarmlauncherloader`, `thalescannonloader`: the Pulse Laser, Coilgun or Railgun that stands there now has no ammunition.
 - `descendantbattery`, `descendantshuttlebattery`, `descendantsupercapacitor`: the ordinary one holds less power. The batteries also give less, the supercapacitor doesn't.
-- everything somebody could sell, see "Sold stand-ins" in `HOW_IT_WORKS.md`.
+- everything somebody could throw away or lose, see "Sold stand-ins" in `HOW_IT_WORKS.md`. No shop takes it: it is worn to 89 percent, and the real condition comes back.
 
 ## Report of on()
 | Field | Meaning |
@@ -61,11 +62,12 @@ Worth telling the crew, all of it in `stands`:
 | `crates` | how many crates that took. 0 if all of it was too big for one (ammunition boxes and shells always are), missing if nothing is homeless |
 | `traded` | `[{ id, as }]`: the stand-in of `id` was gone, but the crew had another ordinary thing of the kind `as`. That one has become the DLC thing |
 | `lost` | `[{ id, how }]`, see below |
-| `subs` | `[{ name, how: 'back', to, moved, crates, current }]`: `to` = the borrowed one, `moved` = things that came home, `crates` = crates for those without an old place, `current` false: the crew sails another one by now, this one is only back in the list. `stripped`, only if there is something to say: so many of the borrowed submarine's own parts are no longer on it, wherever they are now (from a file; parts with sockets that can be taken off the wall). A DLC submarine that was not in use has only `name` and `how`. `was` = its old name, if somebody has taken that meanwhile |
+| `subs` | `[{ name, how: 'back', to, moved, crates, current }]`: `to` = the borrowed one, `moved` = things that came home, `crates` = crates for those without an old place, `current` false: the crew sails another one by now, this one is only back in the list. `returned`, only for one from a file and if there is something to say: so many things that came with it went back out of pockets, bags and other submarines. `stripped`, likewise: so many of its own parts are gone, sold or taken apart (parts with sockets that can be taken off the wall). A DLC submarine that was not in use has only `name` and `how`. `was` = its old name, if somebody has taken that meanwhile |
 | `dropped` | ids of missions that are gone: ordinary ones the DLC does not have, DLC ones in an outpost that has turned into something for which the game clears missions, and those of an abandoned outpost where the DLC place is back now |
 | `changed` | how many ordinary places have turned into another kind meanwhile. The DLC's goods and animals start anew there. Places the crew has made its own are not in it |
 | `claimed` | names of places that the crew has made its own outpost since. Can only happen if they played with the DLC left on. These places stay as they are now |
 | `replaced` | names of the crew's own outposts that it has claimed once more since, also only with the DLC left on. The first one is back, with all they had built there |
+| `ended` | names of the crew's own outposts that are gone because the crew has finished the campaign meanwhile. The DLC takes them away then as well |
 | `older` | true: the same thing is in the character file and on board, so one of the two files is probably from another save of this campaign |
 | `wires` | how many loose wires that were left hanging are gone |
 | `fresh` | true: nobody played in between, the save is exactly the old one again |
@@ -76,7 +78,7 @@ Worth telling the crew, all of it in `stands`:
 - `sold`: the stand-in was sold, used up or lost, so the DLC thing stays away as well.
 - `shipyard`: the crew had that gun or device replaced meanwhile. It is offered again at that mount for free.
 - `part`: belongs to such a gun (its loader, its periscope), or was in stock or on order at a mount that is gone.
-- `borrowed`: an ordinary part that the crew had built into the borrowed submarine and nobody can carry, or a gun it had on order there. It went away with it.
+- `borrowed`: an ordinary part that the crew had built into the borrowed submarine and nobody can carry, or a gun it had on order there. It went away with it. With the id `paid repairs`: repairs somebody had paid for on a submarine borrowed from a file, which the game had not carried out yet.
 - `cage`: a caught monster whose cage is not on the submarine the crew sails now. It would stand loose on board, so it stays out.
 - `person`: a DLC job, condition or order of somebody who is gone, or whose player has a new character now. `who` is the name.
 
@@ -105,14 +107,20 @@ Ids as the game writes them, compare them without regard to capital letters. Pai
 | `store` | DLC storage without a stand-in: the ordinary things in it go into a crate |
 | `always` | what the game itself puts into a thing: the weapon in an arm |
 | `heap` | how many of a kind go into one slot of a crate, for kinds where that is fewer than 8 and fewer than in a cabinet |
+| `less` | ordinary things that stack higher only with the DLC (6 foods): how many go into one slot of a crate without it |
+| `rows` | containers whose slots differ, a toolbox or a gun with a light for example: how many slots of each kind, one kind after the other. A thing whose slot is taken only goes into another slot of the same kind |
+| `renamed` | ordinary items that have another name since an earlier version of the tables, old name first. Empty at the moment |
+| `endresearch` | research that the DLC resets when a campaign is finished, each with the recipes it gives |
+| `healed` | conditions that the end of a campaign heals: all of the DLC's but the one that does somebody good |
 | `stay` | what the game leaves behind when a crew changes submarines. Not used, the switch takes it along |
 | `label` | English names |
+| `also` | ordinary things that somebody can carry or that can be fixed to a wall and are not under `label`. Together: every ordinary thing that is not built in |
 | `stand` | the stand-ins, by the id of the DLC item, see below |
 
-In `stand`, `to` is the vanilla item. `worn`: clothes or a limb. `flat`: no picture of its own for the inventory. `swap`: can be replaced at a shipyard. `tall`: can have any length. `size`, `scale` and `origin` (the point the game lines swapped devices up by) say where it goes. `pins`: the sockets of the vanilla part in order, if the two differ there. `caps`: how many slots each container has. `shut`: for each container, the slots of the DLC part that don't take what the vanilla one has there. `need`: lines about required items that only the DLC part has. `set`: for each component (`Turret#0`, empty for the thing itself) the settings whose defaults differ. `null` means that the vanilla part has no such setting or no such component.
+In `stand`, `to` is the vanilla item. `tags`: the vanilla cabinet's own tags, which the game puts in front of what a crew has set it for. `worn`: clothes or a limb. `flat`: no picture of its own for the inventory. `swap`: can be replaced at a shipyard. `tall`: can have any length. `size`, `scale` and `origin` (the point the game lines swapped devices up by) say where it goes. `pins`: the sockets of the vanilla part in order, if the two differ there. `caps`: how many slots each container has. `shut`: for each container, the slots of the DLC part that don't take what the vanilla one has there. `need`: lines about required items that only the DLC part has. `make_tables.py` keeps stand-ins of earlier tables, also of things that a later DLC no longer has, so that old parcels still open. `set`: for each component (`Turret#0`, empty for the thing itself) the settings whose defaults differ. `null` means that the vanilla part has no such setting or no such component.
 
 ## Not finished
-- A character file from another campaign is accepted, because it holds nothing that names the campaign. Refused are a file that is no character file at all (`notchars`), one from the same campaign with the DLC switched the other way round, and one from another round if a label of this tool is on the wrong thing (both `mixed`).
+- A character file from another campaign is accepted, because it holds nothing that names the campaign. Refused are a file that is no character file at all (`notchars`), one from the same campaign with the DLC switched the other way round, and one from another round if somebody carries a label of this tool on the wrong kind of thing (both `mixed`).
 - `on(input, { old })` is meant for a save that was opened without the DLC and has no parcel: `old` = the last save with the DLC. Only tried in small tests, never on the game's server. Don't offer it. Its error code is `othermap`.
 
 ## Errors
@@ -121,12 +129,12 @@ Every error has a `code` and a `message` that can be shown as it is.
 | Code | Meaning |
 |---|---|
 | `notsave` | not a Barotrauma campaign save |
-| `damaged`, `xml` | the save is cut off or damaged, or its content can't be read |
-| `big` | unpacks to more than 512 MB, the game stops there too. The save, or the submarine to borrow |
+| `damaged`, `xml` | the save is cut off or damaged, or its content can't be read: also an impossible slot number, or things nested more than 500 deep |
+| `big` | unpacks to more than 512 MB, the game stops there too. The save, all its submarines together, or the submarine to borrow. Also more than 5,000 files or 3 million parts |
 | `single`, `notcampaign` | a single-player campaign; no multiplayer campaign in it, or one without a map or records |
 | `nosub` | `on()`: there is no submarine in the save |
 | `notchars` | about the character file: damaged, or something else |
-| `mixed` | the two files don't belong together, the message says why |
+| `mixed` | the two files don't belong together, the message says why. If a mod is to blame, the message names the thing and says to put it down, save and try again |
 | `nodlc`, `already` | `off()`: the DLC is not on in this save; it carries parked things already |
 | `on`, `noparcel` | `on()`: nothing is parked in it and the DLC is on; nothing is parked in it and the DLC is off |
 | `parcel` | the parked data is damaged, or a newer version of this tool has made it. Also from `inspect()` |

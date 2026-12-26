@@ -16,7 +16,7 @@
     const low = s => (s || '').toLowerCase();
     const setOf = l => new Set(l.map(low));
     const bare = o => Object.assign(Object.create(null), o);      // a list that holds only what is written in it, not what every JavaScript object has ("constructor")
-    const T = Object.assign({}, TABLES, { stand: bare(TABLES.stand), jobs: bare(TABLES.jobs), always: bare(TABLES.always), nameformat: bare(TABLES.nameformat) });
+    const T = Object.assign({}, TABLES, { stand: bare(TABLES.stand), jobs: bare(TABLES.jobs), always: bare(TABLES.always), nameformat: bare(TABLES.nameformat), renamed: bare(TABLES.renamed), endresearch: bare(TABLES.endresearch), heap: bare(TABLES.heap), less: bare(TABLES.less), rows: bare(TABLES.rows), label: bare(TABLES.label) });
     const sideOf = k => { k = low(k); return k === 'none' ? 'empty' : k === 'abandoned' || k === 'endlocation' ? 'nobody' : 'friendly'; };      // the game clears a place's missions only when this changes (Map.cs, ChangeLocationType)
     const IS = { item: setOf(T.items), fixed: setOf(T.fixed), store: setOf(T.store), wall: setOf(T.walls), place: setOf(T.places), faction: setOf(T.factions), mission: setOf(T.missions), event: setOf(T.events), campaign: setOf(T.campaign),
         gone: setOf(T.goneevents), gonemission: setOf(T.gonemissions), condition: setOf(T.conditions), order: setOf(T.orders), npcset: setOf(T.npcsets), creature: setOf(T.creatures), part: setOf(T.parts), pack: setOf(T.names) };
@@ -30,6 +30,8 @@
     class El { constructor(n) { this.n = n; this.a = []; this.t = ''; this.s = false; this.k = []; this.c = ''; this.at = ''; } }      // name, attributes [name, raw value, space before, quote], space before the end, <x/>, children, space in </x >
     const WS = /[\s]/;
 
+    const tooMuch = () => new Problem('big', 'This save holds far more than any campaign does. This tool does not open it.');
+    const grow = (l, s) => { if (!(s >= 0 && s < 10000)) { throw new Problem('damaged', 'The save file is damaged (slot ' + s + ').'); } while (l.length <= s) { l.push([]); } };      // l: what is in the slots of a container, one list each
     function parse(src) {
         const bad = what => new Problem('xml', 'This file is damaged or is not a Barotrauma save (' + what + ').');
         let p = 0; const L = src.length;
@@ -40,7 +42,7 @@
             else if (src[q + 1] === '!') { p = src.indexOf('>', q) + 1; if (p < 1) { throw bad('header'); } }
             else { p = q; break; }
         }
-        const doc = { pre: src.slice(0, p), root: null, post: '' }, stack = []; let cur = null;
+        const doc = { pre: src.slice(0, p), root: null, post: '' }, stack = []; let cur = null, count = 0;
         while (p < L) {
             if (cur) { const q = src.indexOf('<', p); if (q < 0) { throw bad('cut off'); } if (q > p) { cur.k.push(src.slice(p, q)); } p = q; }
             const c = src[p + 1];
@@ -54,7 +56,7 @@
                 cur.k.push(src.slice(p, q + end.length)); p = q + end.length; continue;
             }
             let q = p + 1; while (q < L && !WS.test(src[q]) && src[q] !== '>' && src[q] !== '/') { q++; }
-            const e = new El(src.slice(p + 1, q)); if (!e.n) { throw bad('empty tag'); }
+            const e = new El(src.slice(p + 1, q)); if (!e.n) { throw bad('empty tag'); } if (++count > 3e6) { throw tooMuch(); }
             for (;;) {
                 let w = q; while (q < L && WS.test(src[q])) { q++; }
                 const sp = src.slice(w, q);
@@ -66,7 +68,7 @@
                 e.a.push([n, src.slice(eq + 2, end), sp, qu]); q = end + 1;
             }
             p = q; if (cur) { cur.k.push(e); } else { doc.root = e; }
-            if (e.s) { if (!cur) { doc.post = src.slice(p); return doc; } } else { if (cur) { stack.push(cur); } cur = e; }
+            if (e.s) { if (!cur) { doc.post = src.slice(p); return doc; } } else { if (cur) { stack.push(cur); if (stack.length > 500) { throw bad('too many things inside each other'); } } cur = e; }
         }
         throw bad('cut off');
     }
@@ -149,7 +151,7 @@
         while (i < d.length) {
             if (i + 4 > d.length) { throw bad(); } const n = v.getInt32(i, true); i += 4; if (n <= 0 || n > 1000 || i + 2 * n + 4 > d.length) { throw bad(); }
             let name = ''; for (let k = 0; k < n; k++) { name += String.fromCharCode(v.getUint16(i, true)); i += 2; }
-            const s = v.getInt32(i, true); i += 4; if (s < 0 || i + s > d.length) { throw bad(); } files.push({ name, data: d.slice(i, i + s) }); i += s;
+            const s = v.getInt32(i, true); i += 4; if (s < 0 || i + s > d.length) { throw bad(); } files.push({ name, data: d.slice(i, i + s) }); i += s; if (files.length > 5000) { throw tooMuch(); }
         }
         return files;
     }
@@ -172,7 +174,7 @@
         S.session = parse(text(g.data)); S.root = S.session.root;
         S.camp = child(S.root, 'MultiPlayerCampaign');
         if (!S.camp) { throw new Problem(child(S.root, 'SinglePlayerCampaign') ? 'single' : 'notcampaign', child(S.root, 'SinglePlayerCampaign') ? 'This is a single-player campaign. The switch only works with multiplayer campaigns so far.' : 'There is no multiplayer campaign in this save.'); }
-        for (const f of files) { if (/\.sub$/i.test(f.name)) { S.subs.set(f.name.replace(/\.sub$/i, ''), parse(text(await gunzip(f.data)))); } }
+        let all = 0; for (const f of files) { if (/\.sub$/i.test(f.name)) { const d = await gunzip(f.data); all += d.length; if (all > MOST) { throw tooMuch(); } S.subs.set(f.name.replace(/\.sub$/i, ''), parse(text(d))); } }
         try { S.chars = parse(typeof input.chars === 'string' ? input.chars : text(input.chars)); } catch (e) { if (!(e instanceof Problem)) { throw e; } throw new Problem('notchars', 'The character file (its name ends in _CharacterData.xml) is damaged or is a different kind of file.'); }
         if (low(S.chars.root.n) !== 'characterdata') { throw new Problem('notchars', 'The second file is not the character file of this save. It has the same name as the save and ends in _CharacterData.xml.'); }
         S.map = child(S.camp, 'map'); S.meta = child(S.camp, 'Metadata');
@@ -209,11 +211,34 @@
     const KEY = 'campaign.' + T.tag, KEYS = setOf([KEY, T.tag]);
     const parcelEl = S => S.meta && els(S.meta, 'Data').find(d => KEYS.has(low(get(d, 'key'))));
     async function readParcel(S) {
-        const e = parcelEl(S), odd = () => new Problem('parcel', 'The parked DLC data in this save is damaged. Use an earlier copy of the save.'), newer = () => new Problem('parcel', 'The parked DLC data in this save was made by a newer version of this tool.'); if (!e) { return null; }
+        const e = parcelEl(S), odd = () => new Problem('parcel', 'The parked DLC data in this save is damaged. Use an earlier copy of the save, for example one of the game\'s own backups.'), newer = () => new Problem('parcel', 'The parked DLC data in this save was made by a newer version of this tool. Get the newest one (this page: load it again with Ctrl+F5) and try once more.'); if (!e) { return null; }
         const v = get(e, 'value') || ''; if (!v.startsWith('H1:')) { throw v ? newer() : odd(); }
         let P; try { P = JSON.parse(text(await gunzip(unb64(v.slice(3))))); } catch (x) { throw odd(); }
         if (!P || ![P.steps, P.parts, P.extra].every(Array.isArray) || P.steps.some(s => !s)) { throw odd(); }
-        if (P.v > 3 || P.steps.some(s => !Object.prototype.hasOwnProperty.call(BACK, s.o))) { throw newer(); } return P;
+        if (P.v > 4 || P.steps.some(s => !Object.prototype.hasOwnProperty.call(BACK, s.o))) { throw newer(); } return P;
+    }
+    // The ordinary outposts that stand in for places of the DLC: what the crew has left there (what the shops still have, which lockers are empty) waits here while the DLC is on, for the next time it goes off.
+    // Otherwise they would be new every time, and switching back and forth would fill the shops. After ten steps of the world without a visit the game itself forgets what a shop has (Map.ProgressWorld, Location.ClearStoresDelay), but not which lockers are empty.
+    // One step is ten minutes or a trip, five at most in one round (CampaignMode.GetElapsedWorldSteps). The save counts them itself (map/@worldstepcount)
+    const DIARY = KEY + '.outposts', LASTS = 10, diaryEl = S => S.meta && els(S.meta, 'Data').find(d => low(get(d, 'key')) === DIARY), clock = S => { const s = child(S.camp, 'stats') || S.camp; return [num(get(s, 'totalplaytime')) || 0, num(get(s, 'totalpassedlevels')) || 0, num(get(S.map, 'worldstepcount'))]; };
+    const seedOf = l => { const v = child(l, 'Level'); return v ? get(v, 'seed') || '' : ''; }, STAYS = ['takenitems', 'InitialPopulation', 'BasePopulation'], SHOPS = ['store', 'lifetimestock', 'killedcharacter'];
+    async function readDiary(S) {
+        const e = diaryEl(S); if (!e) { return null; } try { const n = JSON.parse(text(await gunzip(unb64((get(e, 'value') || '').slice(3))))), [t, k, w] = clock(S), trips = k - n.c[1], gone = w >= 0 && n.c[2] >= 0 ? w - n.c[2] : Math.max(trips, Math.min(Math.floor((t - n.c[0]) / 600), 5 * Math.max(trips, 1))); return n.v === 1 && n.o === loopsOf(S) && gone >= 0 && n.l.every(q => q.a.every(a => STAYS.includes(a[0]) && typeof a[1] === 'string') && q.x.every(x => SHOPS.includes(low(one(x).n)))) ? { gone, l: n.l } : null; } catch (x) { return null; }      // damaged or from a later version: as if there were none
+    }
+    async function writeDiary(S, l) {
+        const old = diaryEl(S); if (old) { pull(S.meta, old); } if (!l.length) { return; } const e = one('<Data key="' + DIARY + '" value="" type="System.String" />'); set(e, 'value', 'H1:' + b64(await gzip(bytes(JSON.stringify({ v: 1, o: loopsOf(S), c: clock(S), l }))))); add(S.meta, e);
+    }
+    // before the DLC places are put back: what is there now
+    function toDiary(S, P) {
+        const r = []; if (S.fresh || S.looped) { return r; }
+        for (const s of P.steps) { const l = s.o === 'place' && find(S, s.p); if (!l || IS.place.has(low(get(l, 'type')))) { continue; } const same = low(get(l, 'type')) === low(T.standplace); const a = STAYS.filter(n => has(l, n) && (same || n === 'takenitems')).map(n => [n, raw(l, n)]), x = els(l).filter(k => SHOPS.includes(low(k.n)) && (low(k.n) !== 'store' || (same && get(k, 'identifier')))).map(clone);
+            for (const k of x) { for (const y of els(k)) { if (IS.item.has(low(get(y, 'id')))) { pull(k, y); } else { for (const z of els(y)) { if (IS.item.has(low(get(z, 'id')))) { pull(y, z); } } } } } if (a.length || x.length) { r.push({ i: s.p[0], s: seedOf(l), a, x: x.map(xml) }); } } return r;
+    }
+    function fromDiary(S, l, i) {
+        const m = S.diary && S.diary.l.find(q => q.i === 'loc:' + i && q.s === seedOf(l)); if (!m) { return; } for (const [n, v] of m.a) { setRaw(l, n, n === 'takenitems' && has(l, n) ? [...new Set((raw(l, n) + ',' + v).split(',').filter(y => y))].join(',') : v); }      // what they took there before it was the DLC's still counts: the list only ever grows, an entry that fits nothing does nothing
+        // a tenth of the money comes back with every step (Location.UpdateStores). Killed people are replaced after five steps, unless hardly anybody is left (Map.ProgressWorld)
+        const { gone } = S.diary, x = m.x.map(one), since = e => num(get(e, 'WorldStepsSinceKilled')) || 0, all = num(get(l, 'BasePopulation')), empty = all > 0 && all - x.filter(e => low(e.n) === 'killedcharacter' && since(e) < 5).length < all / 4;
+        for (const e of x) { const b = num(get(e, 'balance')), n = low(e.n); if (n === 'store') { if (gone > LASTS) { continue; } if (b < 5000) { set(e, 'balance', Math.min(5000, b + 500 * gone)); } } if (n === 'killedcharacter' && !empty) { set(e, 'WorldStepsSinceKilled', since(e) + gone); } if (n === 'lifetimestock') { for (const k of els(l, n)) { pull(l, k); } } add(l, e); }
     }
     async function writeParcel(S, P) {
         const e = one('<Data key="' + KEY + '" value="" type="System.String" />'); set(e, 'value', 'H1:' + b64(await gzip(bytes(JSON.stringify(P))))); add(S.meta, e); return raw(e, 'value').length;
@@ -249,7 +274,7 @@
     // is there already one like it? then the newer one stays
     const twin = {
         mission: (a, b) => get(a, 'prefabid') === get(b, 'prefabid') && get(a, 'destinationindex') === get(b, 'destinationindex'), stock: (a, b) => low(get(a, 'id')) === low(get(b, 'id')), finished: (a, b) => get(a, 'set') === get(b, 'set'),
-        section: (a, b) => low(a.n) === low(b.n), pending: (a, b) => low(a.n) === low(b.n), condition: (a, b) => get(a, 'identifier') === get(b, 'identifier'), order: () => false, creature: (a, b) => get(a, 'seed') === get(b, 'seed') && low(get(a, 'speciesname')) === low(get(b, 'speciesname')), cargo: () => false,
+        section: (a, b) => low(a.n) === low(b.n), pending: (a, b) => low(a.n) === low(b.n), condition: (a, b) => get(a, 'identifier') === get(b, 'identifier'), order: () => false, hire: (a, b) => get(a, 'npcid') === get(b, 'npcid') && low(get(a, 'npcsetid')) === low(get(b, 'npcsetid')) && get(a, 'originalname') === get(b, 'originalname'), creature: (a, b) => get(a, 'seed') === get(b, 'seed') && low(get(a, 'speciesname')) === low(get(b, 'speciesname')), cargo: () => false,
     };
     // Somebody has played the switched off save with the DLC on. It started from zero there, so what was researched or stored since then comes on top of what was parked
     function both(el, now) {
@@ -260,6 +285,7 @@
     function undo(S, s) {
         // A mission in the outpost itself goes with its people. One that leads to another place stays: the DLC gives some of its story out only once, and keeps their places from changing for as long as they are open
         if (s.d === 'mission' && s.y && !S.fresh) { const l = find(S, s.p.slice(0, 1)), m = one(s.x); if (l && sideOf(get(l, 'type')) !== sideOf(s.y) && !IS.place.has(low(s.y)) && get(m, 'destinationindex') === get(l, 'i')) { S.R.dropped.push(get(m, 'prefabid')); return false; } }
+        if (s.d === 'finished' && num(get(S.map, 'worldstepcount')) > S.P.step) { return false; }      // the game forgets those with every step of the world (LevelData.FinishedEvents)
         const e = find(S, s.p, s.o === 'el'); if (!e) { return false; }
         if (s.o === 'attr') {
             const now = raw(e, s.n); if (s.v === undefined) { if (now === s.w) { drop(e, s.n); } return true; } if ((now === undefined ? s.w === undefined : now === s.w) || low(s.n) === 'accentcolor') { setRaw(e, s.n, s.v, s.i, s.q); return true; }      // the color of a save with the DLC, whatever mods have given it meanwhile
@@ -290,7 +316,7 @@
             const best = Object.keys(c).sort((a, b) => c[b] - c[a] || (low(a) < low(b) ? -1 : 1))[0]; if (best) { return best; }
         }
     }
-    function foeOf(S) { const r = n => { const d = els(S.meta, 'Data').find(x => low(get(x, 'key')) === 'reputation.' + n); return d ? num(get(d, 'value')) || 0 : 0; }, l = ['coalition', 'separatists'].filter(n => r(n) < -60); return l.length === 1 ? l[0] : null; }      // Reputation.HostileThreshold
+    function foeOf(S) { const r = n => { const d = els(S.meta, 'Data').find(x => low(get(x, 'key')).replace('.faction.', '.') === 'reputation.' + n); return d ? num(get(d, 'value')) || 0 : 0; }, l = ['coalition', 'separatists'].filter(n => r(n) < -60); return l.length === 1 ? l[0] : null; }      // Reputation.HostileThreshold. The game's name for it is reputation.faction.<side> (Reputation.cs)
     // The game builds a place's name from nameIdentifier and nameFormatIndex, the number of a pattern of that kind of place (Location.cs). Where an ordinary outpost has the same pattern, it gets that number (T.nameformat).
     // Otherwise the name is written down as it stands: with a rawName and without a nameIdentifier the game takes it from there. A place the crew has named itself has a rawName already.
     function keepName(l, kind) {
@@ -313,10 +339,10 @@
                 const full = xml(l), f = owner(i, near, sides, foe); R.places.push({ name: get(l, 'name'), type: kind, i });
                 set(l, 'type', T.standplace); if (IS.place.has(low(get(l, 'originaltype')))) { set(l, 'originaltype', T.standplace); }
                 for (const a of FACTIONS) { if (!has(l, a)) { continue; } if (a === 'Faction') { set(l, a, f); } else { drop(l, a); } }
-                if (!has(l, 'Faction')) { set(l, 'Faction', f); } keepName(l, kind);
-                for (const a of ONLYTHERE) { drop(l, a); } l.a = l.a.filter(a => !/^proximitytimer/i.test(a[0]));
-                for (const k of els(l)) { if (!['level', 'missions'].includes(low(k.n)) && PLACE.has(low(k.n))) { pull(l, k); } }      // what a mod keeps there stays
-                if (get(S.map, 'currentlocation') === i) { add(l, one('<store />')); }      // The game opens shops when a crew arrives. Where it is already it only does so if there is a shop in the save, and one without a name counts as "make them new" (Location.LoadStores)
+                if (!has(l, 'Faction')) { set(l, 'Faction', f); } keepName(l, kind); if (get(l, 'LastTypeChangeMessage')) { set(l, 'LastTypeChangeMessage', ''); }      // it tells of the Descendants
+                for (const a of ONLYTHERE) { if (a !== 'takenitems') { drop(l, a); } } l.a = l.a.filter(a => !/^proximitytimer/i.test(a[0]));
+                for (const k of els(l)) { if (!['level', 'missions', 'lifetimestock'].includes(low(k.n)) && PLACE.has(low(k.n))) { pull(l, k); } }      // what a mod keeps there stays
+                fromDiary(S, l, i); if (get(S.map, 'currentlocation') === i && !els(l, 'store').length) { add(l, one('<store />')); }      // The game opens shops when a crew arrives. Where it is already it only does so if there is a shop in the save, and one without a name counts as "make them new" (Location.LoadStores)
                 steps(P).push({ o: 'place', p: path, v: full, w: xml(l) }); continue;
             }
             if (IS.place.has(low(get(l, 'originaltype')))) { changeAttr(S, P, path, l, 'originaltype', kind); }
@@ -328,33 +354,71 @@
                 for (const g of ['dailyspecials', 'requestedgoods']) { const c = child(s, g); if (c) { for (const x of els(c)) { if (IS.item.has(low(get(x, 'id')))) { takeEl(S, P, sp.concat(c.n), c, x, 'stock'); } } } }
             }
             for (const x of els(l, 'pendinglocationtypechange')) { if (IS.mission.has(low(get(x, 'missionidentifier')))) { takeEl(S, P, path, l, x, 'pending'); } }
-            for (const n of T.placedata) { for (const x of els(l, n)) { steps(P).push(Object.assign({ o: 'data', p: path, y: kind }, pull(l, x))); } }
+            for (const n of T.placedata) { for (const x of els(l, n)) { const a = alive(l); steps(P).push(Object.assign({ o: 'data', p: path, y: kind }, a ? { h: [a[0], a[1] < 0.25 ? 1 : 0, get(l, 'Faction') || ''] } : {}, pull(l, x))); } }
         }
         for (const c of els(S.map, 'connection')) { const lv = child(c, 'Level'); if (lv) { levelNames(S, P, ['con:' + get(c, 'i'), 'Level'], lv); } }
+    }
+    // Has the crew finished the campaign meanwhile? The game counts that. It has started every place anew then (CampaignMode.EndCampaign), and so does the DLC with its own things (CampaignEndHooks). What belonged to the round before stays out
+    const loopsOf = S => { const d = els(S.meta, 'Data').find(x => low(get(x, 'key')) === 'campaign.endings'); return d ? num(get(d, 'value')) || 0 : 0; };
+    const ROUND = setOf(['PlayerHasOwnedOutpost', 'ShortcutsUnlocked', 'DescendantsSpreadingEnabled', 'DescendantsWorldStepsPerSpreadAttempt', 'DescendantsMaxDistanceFromShortcut', 'DescendantsToAdd']);
+    // Whoever was ill is healed by the end of the campaign, what does somebody good stays (CharacterHealth.RemoveNegativeAfflictions)
+    function before(s, R) { if (s.d === 'condition' && T.healed.includes(low(get(one(s.x), 'identifier')))) { return true; } if (s.d === 'mission') { R.dropped.push(get(one(s.x), 'prefabid')); return true; } return s.d === 'finished' || s.d === 'pending' || s.o === 'names' || (s.o === 'attr' && s.p[0] === 'camp' && ROUND.has(low(s.n))); }
+    // Research that hangs on the story starts anew as well, with its recipes (ResearchManager.ResetMetadataDependentResearch)
+    function forget(S) {
+        const m = child(S.camp, 'ResearchManager'); if (!m) { return; } const x = els(m, 'Research').filter(e => T.endresearch[low(get(e, 'prefab'))]); for (const e of x) { pull(m, e); }
+        if (T.endresearch[low(get(m, 'activeresearch'))]) { drop(m, 'activeresearch'); } const lost = setOf(x.filter(e => low(get(e, 'isfinished')) === 'true').flatMap(e => T.endresearch[low(get(e, 'prefab'))])); for (const e of els(S.camp, 'unlockedrecipe')) { if (lost.has(id(e))) { pull(S.camp, e); } }
+    }
+    // A place that was the DLC's at first and an ordinary one at the end of the round: it is the DLC's again, as with the DLC on (Location.Reset). The DLC keeps its notes, only goods and animals start anew
+    function reborn(l, R) {
+        const k = l && get(l, 'originaltype'); if (!IS.place.has(low(k)) || low(k) === OWNED || IS.place.has(low(get(l, 'type')))) { return; } set(l, 'type', k); R.places++; if (get(l, 'OriginalFaction')) { set(l, 'Faction', get(l, 'OriginalFaction')); }
+        for (const n of ['InitialPopulation', 'BasePopulation']) { drop(l, n); } for (const x of [...els(l, 'store'), ...els(l, 'pendinglocationtypechange')]) { pull(l, x); } for (const n of T.placedata) { for (const d of els(l, n)) { for (const f of FRESH) { for (const x of els(d, f)) { pull(d, x); } } } }
+    }
+    // A DLC place in the new round: the step as it is played back now, null if the place stays as it is. Their own outposts are only known for their shortcut, what the Descendants have taken over keeps its notes but for goods and animals
+    function anew(s, l, R) {
+        const v = one(s.v), kind = low(get(v, 'type')), origin = get(v, 'originaltype') || get(v, 'type'), own = kind === OWNED, moved = low(origin) !== kind; if (get(v, 'LastTypeChangeMessage')) { set(v, 'LastTypeChangeMessage', ''); } if (own) { R.ended.push(get(v, 'name')); }
+        for (const n of T.placedata) { for (const d of els(v, n)) { if (own && low(get(d, 'HasShortcut')) !== 'true') { pull(v, d); } else if (own) { d.a = d.a.filter(a => low(a[0]) === 'hasshortcut'); d.k = []; d.s = true; d.t = ' '; } else if (moved) { for (const f of FRESH) { for (const x of els(d, f)) { pull(d, x); } } } } }
+        if (!IS.place.has(low(origin)) || low(origin) === OWNED) { for (const n of T.placedata) { const d = child(v, n), now = child(l, n); if (now && d) { shortcut(now, d); } else if (d) { add(l, d); } } for (const n of ['rawName', 'nameIdentifier', 'nameFormatIndex']) { if (has(v, n)) { setRaw(l, n, raw(v, n)); } else { drop(l, n); } } if (own) { firstSide(l, v, get(one(s.w), 'Faction')); } return null; }      // its name as well: the game keeps the pattern of a name when it starts a place anew (Location.Reset)
+        for (const k of els(v)) { if (['missions', 'store'].includes(low(k.n))) { pull(v, k); } } if (moved) { set(v, 'type', origin); set(v, 'Faction', get(v, 'OriginalFaction') || T.factions[0]); } return Object.assign({}, s, { v: xml(v) });
+    }
+    // Their former outpost belongs to the side again that had it at first (PersistentOutpostData.ResetPlayerOwnedLocation), unless it has changed hands in the new round. lent: the side it had while it stood in
+    function firstSide(l, v, lent) {
+        const at = ['OriginalFaction', 'PreviousFaction'], side = at.map(n => get(v, n)).find(x => x && !IS.faction.has(low(x))); if (side && low(get(l, 'Faction')) === low(lent)) { set(l, 'Faction', side); if (low(get(l, 'PreviousFaction')) === low(lent)) { set(l, 'PreviousFaction', side); } }
+        for (const n of at) { if (has(v, n) && !has(l, n)) { setRaw(l, n, raw(v, n)); } }
     }
     const OWNED = 'playeroutpost', PLACE = setOf(['level', 'missions', 'store', 'lifetimestock', 'pendinglocationtypechange', 'killedcharacter', ...T.placedata]);      // what the game itself and the DLC write into a place
     // The DLC keeps its notes about a place that turns into another kind, only goods and animals start anew (EconomyHooks.OnLocationTypeChanged). Is there newer data already, only the shortcut is missing in it: those are given out once
     const FRESH = ['ResourceManager', 'OutpostCreatureManager'], shortcut = (now, was) => { if (now && low(get(was, 'HasShortcut')) === 'true') { set(now, 'HasShortcut', 'True'); } };
     // a DLC place comes back as it was left, with the crew's newer travel notes and the ordinary missions of today
     function placeBack(S, s, R) {
-        const l = find(S, s.p); if (!l) { return; } R.places++;
+        const l = find(S, s.p); if (!l) { return; } if (S.looped) { s = anew(s, l, R); if (!s) { return; } } R.places++;
         if (xml(l) === s.w) { const f = one(s.v); l.a = f.a; l.k = f.k; l.t = f.t; l.s = f.s; return; }
         if (low(get(l, 'type')) === OWNED) {      // somebody has played with the DLC on meanwhile. A place the crew has made their own since stays theirs. Was it theirs before, the old outpost comes back with all they had built there, and the report names the new one
             if (low(get(one(s.v), 'type')) !== OWNED) { R.places--; R.claimed.push(get(l, 'name')); for (const n of T.placedata) { const d = child(one(s.v), n); if (d) { shortcut(child(l, n), d); } } return; } R.replaced.push(get(l, 'name'));
         }
-        const f = one(s.v), was = one(s.w), special = setOf(['type', 'originaltype', 'name', 'rawname', 'nameidentifier', 'nameformatindex', 'timesincelasttypechange', 'lasttypechangemessage', ...FACTIONS, ...ONLYTHERE]);
+        const f = one(s.v), was = one(s.w), special = setOf(['type', 'originaltype', 'name', 'rawname', 'nameidentifier', 'nameformatindex', 'timesvisited', 'timesincelasttypechange', 'lasttypechangemessage', ...FACTIONS, ...ONLYTHERE]);
         for (const [n, v] of l.a) { if (!special.has(low(n)) && !/^proximitytimer/i.test(n) && raw(was, n) !== v) { setRaw(f, n, v); } }
         const gone = sideOf(get(l, 'type')) !== sideOf(T.standplace); if (gone) { for (const m of els(l, 'missions')) { for (const x of els(m, 'mission')) { R.dropped.push(get(x, 'prefabid')); } } }      // The ordinary outpost was abandoned meanwhile: missions against whoever lives there now have no business in this one
         for (const k of els(l)) { if (!PLACE.has(low(k.n))) { const old = child(f, k.n); if (old) { f.k[f.k.indexOf(old)] = k; } else { add(f, k); } } }      // a mod's
+        for (const n of T.placedata) { const a = child(f, n), b = child(l, n); if (a && b) { joined(a, b); } }
         for (const n of gone ? ['Level'] : ['Level', 'missions']) {
             const now = child(l, n), old = child(f, n); if (now && old) { f.k[f.k.indexOf(old)] = now; } else if (now) { add(f, now); } else if (old && n === 'missions') { pull(f, old); }
         }
         l.a = f.a; l.k = f.k; l.t = f.t; l.s = f.s;
     }
+    // Who is left in an outpost: how many there were, and the share that is alive (Location.PopulationPercentage). Killed people are replaced after five steps of the world
+    const killed = l => els(l, 'killedcharacter').filter(k => (num(get(k, 'WorldStepsSinceKilled')) || 0) < 5).length, alive = l => { const a = num(get(l, 'InitialPopulation')), b = num(get(l, 'BasePopulation')); return a > 0 && b > 0 ? [a, (b - killed(l)) / b] : null; };
+    // With the DLC on an outpost counts as conquered as soon as fewer than a quarter are left, and whoever claims it later pays for that (PersistentOutpostData.ConqueredFromFaction). What the crew has done while the DLC was off counts as well
+    function byForce(l, s, el) {
+        const [was, low1, side] = s.h || [0, 0, ''], a = alive(l), left = sideOf(get(l, 'type')) === 'nobody' && sideOf(s.y) === 'friendly'; if (low1 || get(el, 'ConqueredFromFaction') || low(get(el, 'IsPlayerOwned')) === 'true') { return; }
+        if (a ? a[1] < 0.25 : left && was && els(l, 'killedcharacter').length > 0.75 * was) { set(el, 'ConqueredFromFaction', side || get(l, 'Faction') || 'None'); }
+    }
+    // The DLC was on by hand meanwhile: its parked notes come back, with a shortcut and a conquest from that time
+    const joined = (el, now) => { shortcut(el, now); const c = get(now, 'ConqueredFromFaction'); if (c && !get(el, 'ConqueredFromFaction') && low(get(el, 'IsPlayerOwned')) !== 'true') { set(el, 'ConqueredFromFaction', c); } };
     function dataBack(S, s, R) {
         const l = find(S, s.p); if (!l) { return; } const el = one(s.x), old = els(l, el.n)[0], kind = low(get(l, 'type'));
         if (kind !== low(s.y)) { if (kind === OWNED) { R.claimed.push(get(l, 'name')); } else { R.changed++; } if (old) { shortcut(old, el); return; } for (const n of FRESH) { for (const x of els(el, n)) { pull(el, x); } } }
-        if (old) { l.k[l.k.indexOf(old)] = el; } else { put(l, s, el); }
+        if (!old && !S.fresh && !S.looped) { byForce(l, s, el); }
+        if (old) { joined(el, old); l.k[l.k.indexOf(old)] = el; } else { put(l, s, el); }
     }
 
     // ------------------------------------------------------------------ belongings
@@ -382,7 +446,7 @@
     function plain(e) {
         const ups = els(e, 'Upgrade'); if (!ups.length) { return; }
         const seen = new Set(); for (const u of ups) { for (const c of els(u)) { for (const v of els(c)) { const k = low(c.n) + '.' + low(v.n); if (seen.has(k)) { continue; } seen.add(k); const old = get(v, 'value'); if (old === undefined) { continue; }
-            const t = low(c.n) === 'this' || low(c.n) === low(e.n) ? e : child(e, c.n); if (t && has(t, v.n)) { set(t, v.n, old); } } } }
+            for (const t of low(c.n) === 'this' || low(c.n) === low(e.n) ? [e] : els(e, c.n)) { if (has(t, v.n)) { set(t, v.n, old); } } } } }      // all of that kind, as the game does when it swaps a device (Item.CreateSwappedItemElement)
         for (const u of ups) { pull(e, u); }
     }
     const upgraded = e => { const r = new Set(); for (const u of els(e, 'Upgrade')) { for (const c of els(u)) { for (const v of els(c)) { r.add(low(c.n) + '.' + low(v.n)); } } } return r; };
@@ -392,6 +456,8 @@
     // A stand-in that somebody could sell gets two marks. Its text in the inventory is the game's own "DLC not installed", in the player's language (the game shows only texts it knows, Item.DescriptionTag).
     // And its picture there is orange. Five kinds (flat) have no picture of their own for the inventory: they are orange everywhere, unless they are fixed to a wall, where nobody can sell them. None of it goes back to the DLC part (KEEPS)
     const TINT = '255,150,40,255', SAYS = 'ModDownload.Dlc', sellable = (e, t) => !!t.worn || els(e, 'Holdable').length > 0;
+    // And it is worn to 89 percent: the game's shops buy nothing below 90 (CargoManager.IsItemSellable). So nobody can sell a DLC thing while the DLC is off, by mistake or because the ordinary one is worth more
+    const WORN = 89, full = e => { const n = has(e, 'conditionpercentage') ? 'conditionpercentage' : 'condition', v = num(get(e, n)); return v === undefined ? 100 : v; }, wear = e => { if (full(e) > WORN || (!has(e, 'conditionpercentage') && full(e) > 0)) { drop(e, 'condition'); set(e, 'conditionpercentage', WORN); } };      // a submarine file from an older version of the game has the points that are left, not a percentage, and the game takes whatever is above 0 for new then (Item.Load)
     const RECIPE = ['savedrequiredtime', 'savedtimeuntilready', 'fabricateditemidentifier'];
     // the vanilla part that takes a DLC part's place, lined up the way the game lines up a swapped device
     function standIn(e) {
@@ -411,17 +477,19 @@
                 for (const p of t.pins.split(',')) { const [d, name] = [p[0] === 'o' ? 'output' : 'input', p.slice(2)]; let x = have.find(y => low(y.n) === d && get(y, 'name') === name); if (!x) { x = new El(d); x.s = true; x.t = ' '; set(x, 'name', name); } put(c, { w }, x); }
             }
         }
-        if (sellable(e, t)) { set(s, 'DescriptionTag', SAYS); if (!t.flat) { set(s, 'InventoryIconColor', TINT); } else if (!attached(s)) { set(s, 'SpriteColor', TINT); } }
+        if (sellable(e, t)) { wear(s); set(s, 'DescriptionTag', SAYS); if (!t.flat) { set(s, 'InventoryIconColor', TINT); } else if (!attached(s)) { set(s, 'SpriteColor', TINT); } }
         if (has(s, 'rect')) {
-            const [x, y, w, h] = rect(s), [ow, oh, nw, nh] = t.size, W = Math.trunc(nw * now), H = t.tall ? h : Math.trunc(nh * now); let cx = x + w / 2, cy = y - h / 2;
+            // the file has the size at the usual scale of the kind, the game multiplies it by the part's own one (Item.Scale). w, h, W and H are those on the screen
+            const [x, y, w0, h0] = rect(s), [ow, oh, nw, nh] = t.size, own = scale / t.scale[0], w = w0 * own, h = t.tall ? h0 : h0 * own, W0 = Math.trunc(nw * t.scale[1]), H0 = t.tall ? h0 : Math.trunc(nh * t.scale[1]), W = W0 * own, H = t.tall ? h0 : H0 * own; let cx = x + w / 2, cy = y - h / 2;
             if (t.origin) {
                 const a = -(num(get(s, 'Rotation')) || 0) * Math.PI / 180, turn = (px, py) => [px * Math.cos(a) - py * Math.sin(a), px * Math.sin(a) + py * Math.cos(a)];
                 const o = turn((t.origin[0] - ow / 2) * scale, -(t.origin[1] - oh / 2) * scale), q = turn((t.origin[2] - nw / 2) * now, -(t.origin[3] - nh / 2) * now); cx += o[0] - q[0]; cy += o[1] - q[1];
             } else if (!t.worn) { cy = (y - h) + H / 2; }
-            set(s, 'rect', [Math.round(cx - W / 2), Math.round(cy + H / 2), W, H].join(','));
+            set(s, 'rect', [Math.round(cx - W / 2), Math.round(cy + H / 2), W0, H0].join(','));
         }
         return s;
     }
+    const sameKind = (was, now) => was === now || T.renamed[was] === now;      // an update of the game can give an ordinary thing another name, and the save has the new one
     const capsOf = e => { const t = T.stand[id(e)]; return t && t.caps ? t.caps[1] : null; };      // how many slots the stand-in has, container by container
     // the parked picture of a part with things inside it, without what lives on elsewhere: what went into a crate on board (u), and, if its stand-in is gone, what that one carried
     function parked(s, gone) {
@@ -431,32 +499,50 @@
     }
     // what lies in a stand-in on board but has no place in the DLC part: ordinary ammunition in the loader of a DLC gun (shut), more shells than its rack holds, or pockets from a mod. It goes to where cargo is put down, and the slot is free for what was in it before
     function spill(S, cur, s, D) {
-        const f = one(s.v), B = boxes(f), caps = capsOf(f) || [], shut = T.stand[id(f)].shut || [];
+        const f = one(s.v), B = boxes(f), caps = capsOf(f) || [], shut = (T.stand[id(f)] || {}).shut || [];
         boxes(cur).forEach((b, c) => { const room = c < caps.length && B[c] ? slots(B[c]).length : 0; slots(b).forEach((l, k) => { if (k < room && !(shut[c] || []).includes(k)) { return; } const pile = l.map(n => D.by.get(n)).filter(e => e && (!isDlc(e) || c >= caps.length)); if (pile.length) { S.spill.push([D, pile.map(e => get(e, 'ID'))]); for (const e of pile) { D.take(e); } } }); });
     }
     // the way back: the DLC part as it was, with what happened to its stand-in since
     // D: where the stand-in lies on board now, its contents beside it. Without D it is in a pocket, its contents inside it. Returns the part and what has to be laid beside it.
+    const tagsOf = e => (get(e, 'Tags') || '').split(',').map(x => x.trim()).filter(x => x);
+    // The game matches the sockets of a device by their order, and writes the names of the version it has (ConnectionPanel.Load). A mod's version may call one something else or have one more in between: as long as every wire is where that order has put it, the order counts, after that the names
+    const sockets = e => els(e).filter(k => /^(in|out)put$/i.test(k.n)), sock = k => low(k.n) + ':' + get(k, 'name');
+    function socketNow(now, was, p) {
+        const a = was ? sockets(was) : [], b = sockets(now), i = a.findIndex(k => sock(k) === sock(p)), n = k => els(k, 'link').length, other = a.some((k, j) => !b[j] || sock(b[j]) !== sock(k));
+        if (other && i >= 0 && a.every((k, j) => b[j] && n(k) === n(b[j])) && b.slice(a.length).every(k => !n(k))) { return b[i]; }
+        return b.find(k => sock(k) === sock(p)) || (i >= 0 && b[i] && !a.some(k => sock(k) === sock(b[i])) ? b[i] : undefined);
+    }
     const LINKS = ['linked', 'linkedto'];      // linked: between parts. linkedto: a shuttle and its docking port
-    const KEEPS = setOf(['id', 'identifier', 'name', 'tags', 'scale', 'rect', 'spritedepth', 'spritecolor', 'inventoryiconcolor', 'descriptiontag', 'linked', 'linkedto', 'availableswaps', 'pendingswap', 'i', 'contained']);
+    const KEEPS = setOf(['id', 'identifier', 'name', 'tags', 'scale', 'rect', 'spritedepth', 'spritecolor', 'inventoryiconcolor', 'descriptiontag', 'linked', 'linkedto', 'availableswaps', 'pendingswap', 'i', 'contained', 'variant']);      // variant: the look of clothes, the ordinary ones may have fewer and then roll another (Wearable.OnItemLoaded)
     const GIVEN = bare({ connectionpanel: ['locked'], turret: ['rotationlimits'], lightcomponent: ['range', 'castshadows', 'drawbehindsubs', 'ison', 'lightcolor'], controller: ['istoggle', 'output', 'falseoutput', 'state'], wire: ['noautolock'], door: ['usebetweenoutpostmodules', 'botsshouldkeepopen'], engine: ['rotationaffectsthrustdirection'], custominterface: ['labels', 'signals', 'elementstates'], oxygengenerator: ['generatedamount'], pump: ['maxflow', 'ison'] });      // alwaysUseInstanceValues in the game's source, for the kinds that stand in
-    const NEWER = [...RECIPE, 'healthmultiplier'];      // values that may have come up only since then
+    const NEWER = [...RECIPE, 'healthmultiplier', 'isactive', 'maxrepairconditionmultiplier', 'orderedtobeignored', 'flippedx', 'flippedy', 'attached', 'stuck', 'isstuck', 'flowpercentage', 'disabled', 'autopilot', 'maintainpos', 'levelstartselected', 'levelendselected', 'usemineralscanner', 'wasdocked', 'amounttofabricate', 'purchasednewswap'];      // what the game writes down only while it is not at its default (SerializableProperty.SerializeProperties): it may have come up only since then, or be gone again
     function unstand(S, cur, s, D) {
         if (S.fresh) { return [one(s.v), []]; }
         const f = parked(s), more = [], was = one(s.w), rules = bare((T.stand[id(f)] || {}).set), up = upgraded(cur), a = rect(cur), b = rect(was), c = rect(f); plain(f);      // the game puts today's upgrades on by itself
         // A mod has its own version of the ordinary part: the game has given it that one's numbers, not those in the save (Item.Load, usePrefabValues). They are the mod's and not something the crew has done. Only what the game reads from the save all the same (GIVEN) is
         const modded = e => low(get(e, 'isoverride')) === 'true', alien = modded(cur) !== modded(was);
-        const take = (to, from, old, rule, name) => { for (const [n, v] of from.a) { const k = low(n); if (KEEPS.has(k) || (rule && Object.keys(rule).some(r => low(r) === k)) || up.has(low(name) + '.' + k) || (!has(to, n) && !NEWER.includes(k)) || (alien && name !== 'this' && k !== 'attached' && !NEWER.includes(k) && !(GIVEN[low(name)] || []).includes(k))) { continue; } if (!same(dec(v), get(old, n))) { setRaw(to, n, v); } } };
-        take(f, cur, was, rules[''], 'this'); if (has(cur, 'ID')) { setRaw(f, 'ID', raw(cur, 'ID'), 2); }
+        const take = (to, from, old, rule, name) => { for (const [n, v] of from.a) { const k = low(n); if (KEEPS.has(k) || (rule && Object.keys(rule).some(r => low(r) === k)) || up.has(low(name) + '.' + k) || (!has(to, n) && !NEWER.includes(k)) || (alien && name !== 'this' && k !== 'attached' && !NEWER.includes(k) && !(GIVEN[low(name)] || []).includes(k))) { continue; } if (!same(dec(v), get(old, n))) { setRaw(to, n, v); } } for (const k of NEWER) { if (has(old, k) && has(to, k) && !has(from, k) && (!alien || name === 'this' || k === 'attached')) { drop(to, k); } } };
+        const c0 = full(f), c1 = full(cur), c2 = full(was), whole = f.a.map(q => q.slice()); take(f, cur, was, rules[''], 'this'); if (has(cur, 'ID')) { setRaw(f, 'ID', raw(cur, 'ID'), 2); }
+        // What the crew has set a cabinet for meanwhile stands in its tags (ContainerTagPrefab.SetTags). The game puts the ordinary cabinet's own ones in front when it loads it, those stay away: a new one stands behind our label, or not every other one of its kind on board has it
+        if (D && boxes(f).length) {
+            const l = tagsOf(cur), a = setOf(tagsOf(was)), b = setOf(l), key = D.sub + '/' + id(cur), own = modded(cur) ? undefined : (T.stand[id(f)] || {}).tags, till = l.findIndex(x => MARK.test(x)), gone = [...a].filter(x => !b.has(x) && !MARK.test(x));
+            if (!S.kin.has(key)) { S.kin.set(key, D.ship.decks.flatMap(q => q.items()).filter(e => id(e) === id(cur)).map(e => setOf(tagsOf(e)))); }
+            const more = l.filter((x, i) => !a.has(low(x)) && !MARK.test(x) && (own !== undefined ? !low(own).split(',').includes(low(x)) : i > till || S.kin.get(key).some(k => !k.has(low(x)))));
+            if (more.length || gone.length) { set(f, 'Tags', tagsOf(f).filter(x => !gone.includes(low(x))).concat(more.filter(x => !setOf(tagsOf(f)).has(low(x)))).join(',')); }
+        }
+        // its real condition, less what the stand-in has lost since (see wear)
+        if (S.P.v > 3 && c2 === WORN && c0 > WORN && s.other) { set(f, 'conditionpercentage', c1); }      // another one takes its place: as worn as that one is
+        else if (S.P.v > 3 && c2 === WORN && c0 > WORN) { for (const n of ['conditionpercentage', 'condition']) { const w = whole.find(q => low(q[0]) === n); if (w) { setRaw(f, n, w[1]); } else { drop(f, n); } } if (c1 < c2 - 0.01 || c1 > c0) { set(f, 'conditionpercentage', +(c1 > c0 ? c1 : c0 * c1 / c2).toFixed(4)); } }
         if (has(cur, 'i') && !D) { setRaw(f, 'i', raw(cur, 'i')); } else { drop(f, 'i'); }
         if (Math.abs(a[0] - b[0]) > 1 || Math.abs(a[1] - b[1]) > 1) { set(f, 'rect', [c[0] + a[0] - b[0], c[1] + a[1] - b[1], c[2], c[3]].join(',')); }
         for (const n of LINKS) { if (has(cur, n)) { setRaw(f, n, raw(cur, n)); } else { drop(f, n); } }
         // an order puts the gun that is there on the free list too (UpgradeManager.PurchaseItemSwap): that is the DLC one, not its stand-in, which nobody has paid for
         const listed = (l, x) => l.some(y => low(y) === low(x)), sw = words(cur, 'availableswaps').filter(x => low(x) !== id(was) || listed(words(was, 'availableswaps'), x)), old = words(f, 'availableswaps');
         if (mainPart(f) && has(cur, 'pendingswap') && get(cur, 'pendingswap') !== get(was, 'pendingswap') && !listed(old, id(f))) { sw.push(get(f, 'identifier')); } if (sw.length || old.length) { set(f, 'availableswaps', old.concat(sw.filter(x => !old.includes(x))).join(',')); }
-        if (has(cur, 'pendingswap')) { setRaw(f, 'pendingswap', raw(cur, 'pendingswap')); } else if (has(was, 'pendingswap')) { drop(f, 'pendingswap'); }      // what was ordered at the shipyard since, or called off
+        if (has(cur, 'pendingswap') && isStation(id(f))) { drop(f, 'pendingswap'); drop(f, 'purchasednewswap'); } else if (has(cur, 'pendingswap')) { setRaw(f, 'pendingswap', raw(cur, 'pendingswap')); } else if (has(was, 'pendingswap')) { drop(f, 'pendingswap'); }      // what was ordered at the shipyard since, or called off
         const nth = bare(); for (const x of els(f)) {
             const i = nth[x.n] = nth[x.n] === undefined ? 0 : nth[x.n] + 1, y = els(cur, x.n)[i], z = els(was, x.n)[i];
-            if (x.n === 'ConnectionPanel') { for (const p of els(x)) { const q = y && els(y, p.n).find(k => get(k, 'name') === get(p, 'name')); if (q) { p.k = q.k; p.s = q.s; p.t = q.t; } else { for (const l of els(p, 'link')) { pull(p, l); } } } if (y && has(y, 'disconnectedwires')) { setRaw(x, 'disconnectedwires', raw(y, 'disconnectedwires')); } else { drop(x, 'disconnectedwires'); } }
+            if (x.n === 'ConnectionPanel') { for (const p of els(x)) { const q = y && socketNow(y, z, p); if (q) { p.k = q.k; p.s = q.s; p.t = q.t; } else { for (const l of els(p, 'link')) { pull(p, l); } } } if (y && has(y, 'disconnectedwires')) { setRaw(x, 'disconnectedwires', raw(y, 'disconnectedwires')); } else { drop(x, 'disconnectedwires'); } }
             if (low(x.n) === 'inventory' || !y || !z) { continue; } take(x, y, z, rules[x.n + '#' + i], x.n);
             if (low(x.n) === 'itemstats' && els(y).map(xml).join() !== els(z).map(xml).join()) { x.k = y.k; x.s = y.s; }      // a talent's bonus is written inside it
         }
@@ -467,7 +553,7 @@
         if (!D) { J.forEach((v, i) => { if (!mine(i)) { S.waits.push([f, v, [s.m, 'mod', i].join('/')]); } }); }      // later (crateBack): something of the DLC may stand in for in there, and has to be found when its turn comes
         B.forEach((x, i) => {
             const l = slots(x).map(() => []); if (C[i] && D && mine(i)) { slots(C[i]).forEach((v, k) => { if (k < l.length) { l[k] = v; } }); }      // what is too much for the DLC part stays beside it
-            if (I[i] && D && !(C[i] && mine(i))) { for (const k of els(I[i], 'Item')) { const s0 = slotOf(k), all = flat(k, D.ship.numbers()); while (l.length <= s0) { l.push([]); } l[s0].push(get(all[0], 'ID')); more.push(...all); } }
+            if (I[i] && D && !(C[i] && mine(i))) { for (const k of els(I[i], 'Item')) { const s0 = slotOf(k), all = flat(k, D.ship.numbers()); grow(l, s0); l[s0].push(get(all[0], 'ID')); more.push(...all); } }
             setSlots(x, l); if (!D) { const v = (mine(i) && J[i]) || I[i] || nothing(); if (I[i]) { if (v !== I[i]) { f.k[f.k.indexOf(I[i])] = v; } } else { add(f, v); } }
         });
         if (D) { for (const x of els(f, 'inventory')) { pull(f, x); } }
@@ -476,7 +562,7 @@
     // Its container has lost its stand-in but comes back all the same (sold: 'back'), in a crate: it goes along in there. An arm is locked, nobody could put its weapon in again. slot: on board, without it both were in a pocket
     function along(S, h, list, slot, R) {
         const a = h && S.came.get(h.m), q = a && S.homeless.find(o => o.l[0] === a && !!o.nested === (slot === undefined)); if (!q) { return false; }
-        if (q.nested) { const v = els(a, 'inventory')[h.c]; if (!v) { return false; } add(v, list[0]); } else { const b = boxes(a)[h.c]; if (!b) { return false; } const l = slots(b); while (l.length <= slot) { l.push([]); } l[slot].push(get(list[0], 'ID')); setSlots(b, l); q.l.push(...list); }
+        if (q.nested) { const v = els(a, 'inventory')[h.c]; if (!v) { return false; } add(v, list[0]); } else { const b = boxes(a)[h.c]; if (!b) { return false; } const l = slots(b); grow(l, slot); l[slot].push(get(list[0], 'ID')); setSlots(b, l); q.l.push(...list); }
         R.back++; return true;
     }
     // Something that was in a DLC thing which is sold now. What the DLC has built into that one (the weapon in an arm, T.always) is gone with it, what was in the weapon is not
@@ -490,7 +576,7 @@
     function flat(e, numbers) {
         const out = [], go = x => {
             const own = els(x, 'inventory'), b = boxes(x); drop(x, 'i'); eachRef(x, () => null); set(x, 'ID', numbers.free(get(x, 'ID'))); out.push(x);
-            own.forEach((v, c) => { const l = b[c] ? slots(b[c]).map(() => []) : [[]]; for (const k of els(v, 'Item')) { const s = slotOf(k); while (l.length <= s) { l.push([]); } go(k); l[s].push(get(k, 'ID')); } if (b[c]) { setSlots(b[c], l); } pull(x, v); });
+            own.forEach((v, c) => { const l = b[c] ? slots(b[c]).map(() => []) : [[]]; for (const k of els(v, 'Item')) { const s = slotOf(k); grow(l, s); go(k); l[s].push(get(k, 'ID')); } if (b[c]) { setSlots(b[c], l); } pull(x, v); });
         }; go(e); return out;
     }
 
@@ -520,7 +606,7 @@
     const fits = e => { const t = low(get(e, 'Tags')).split(','); return (t.includes('smallitem') || t.includes('mediumitem')) && !BULKY.some(x => t.includes(x) || id(e) === x); };      // into a crate; the game throws everything else out of it again
 
     class Numbers {      // part numbers nobody uses yet. The game itself numbers without holes and keeps the ones above 65531 for itself
-        constructor(ship) { this.used = new Set(); this.next = 1; for (const D of ship.decks) { for (const e of els(D.el)) { const i = get(e, 'ID'); if (i !== undefined) { this.used.add(i); } } } }
+        constructor(ship) { this.used = new Set(); this.next = 1; for (const D of ship.decks) { for (const e of els(D.el)) { const i = get(e, 'ID'); if (i !== undefined) { this.used.add(i); } for (const l of plugs(e)) { this.used.add(get(l, 'w')); } } } }
         free(want) {
             if (want !== undefined && num(want) > 0 && !this.used.has(want)) { this.used.add(want); return want; } while (this.used.has(String(this.next))) { this.next++; }
             if (this.next > 65531) { throw new Problem('full', 'The submarine has too many parts to add more.'); } const n = String(this.next); this.used.add(n); return n;
@@ -549,11 +635,11 @@
         in(e) { const p = this.lies.get(get(e, 'ID')), h = p && this.by.get(p.n); return h && h !== e ? { e: h, c: p.c, s: p.s } : null; }      // what it lies in
         up(e) { const r = []; for (let h = this.in(e); h && !r.includes(h.e); h = this.in(h.e)) { r.push(h.e); } return r; }      // and what that lies in, from the inside out
         take(e) { const h = this.in(e), n = get(e, 'ID'); if (!h) { return null; } const b = boxes(h.e)[h.c], l = slots(b), p = l[h.s].indexOf(n); if (p >= 0) { l[h.s].splice(p, 1); setSlots(b, l); } this.lies.delete(n); return Object.assign(h, { p }); }
-        lay(h, c, s, e, p) { const b = boxes(h)[c], l = slots(b), n = get(e, 'ID'); while (l.length <= s) { l.push([]); } l[s].splice(p === undefined ? l[s].length : Math.min(p, l[s].length), 0, n); setSlots(b, l); this.lies.set(n, { n: get(h, 'ID'), c, s }); }
+        lay(h, c, s, e, p) { const b = boxes(h)[c], l = slots(b), n = get(e, 'ID'); grow(l, s); l[s].splice(p === undefined ? l[s].length : Math.min(p, l[s].length), 0, n); setSlots(b, l); this.lies.set(n, { n: get(h, 'ID'), c, s }); }
         inside(e, goes) { const r = [], seen = new Set(), go = x => { seen.add(x); r.push(x); boxes(x).forEach((b, c) => slots(b).forEach((l, s) => l.forEach(y => { const k = this.by.get(y); if (k && k.n === 'Item' && !seen.has(k) && (!goes || goes(k, x, c, s))) { go(k); } }))); }; go(e); return r; }      // the thing and everything in it
         wired(e) { const l = this.ends.get(get(e, 'ID')); return !!l && l.length > 0; }
         stuck(e) { const l = this.up(e), top = l[l.length - 1]; return !portable(e) || this.wired(e) || l.some(keepsInside) || (!!top && hidden(top)); }      // nobody can take it away as it is
-        spot(key) { this.places = this.places || new Map([...els(this.el)].reverse().map(e => [spot(e), e])); const e = this.places.get(key); return e && spot(e) === key && this.el.k.includes(e) ? e : els(this.el).find(x => spot(x) === key) || null; }      // what is of this kind and in this place
+        spot(key) { const no = /^LinkedSubmarine#(\d+)$/.exec(key); if (no) { return els(this.el, 'LinkedSubmarine')[no[1]] || null; } this.places = this.places || new Map([...els(this.el)].reverse().map(e => [spot(e), e])); const e = this.places.get(key); return e && spot(e) === key && this.el.k.includes(e) ? e : els(this.el).find(x => spot(x) === key) || null; }      // what is of this kind and in this place
         // plugs a wire into a socket, with the end that is still free
         plug(c, l, w) { const a = this.ends.get(w) || this.ends.set(w, []).get(w); let i = get(l, 'i') || '0'; if (a.includes(i)) { i = i === '0' ? '1' : '0'; } if (a.includes(i)) { return; } l = clone(l); set(l, 'w', w); if ((get(l, 'i') || '0') !== i) { set(l, 'i', i); } add(c, l); a.push(i); }
     }
@@ -563,6 +649,16 @@
     const decks = S => [...S.subs.keys()].flatMap(n => shipOf(S, n).decks);
     const inUse = S => shipOf(S, get(S.root, 'submarine')) || shipOf(S, [...S.subs.keys()][0]);
 
+    // The first time the game loads a submarine it moves it, so that the middle of all its rooms is at 0,0 (Submarine.cs). outline: left, top, width and height of the rooms, to see by how much it has moved since it was switched off
+    const outline = el => { const h = els(el, 'Hull').map(rect), x = Math.min(...h.map(r => r[0])), y = Math.max(...h.map(r => r[1])); return h.length ? [x, y, Math.max(...h.map(r => r[0] + r[2])) - x, y - Math.min(...h.map(r => r[1] - r[3]))] : null; };
+    const centered = (S, P) => (P.mid || []).flatMap(([n, no, was]) => { const D = was && deckAt(S, [n, no]), now = D && outline(D.el); return now && now[2] === was[2] && now[3] === was[3] && (now[0] !== was[0] || now[1] !== was[1]) ? [{ D, x: now[0] - was[0], y: now[1] - was[1], old: new Set(D.el.k) }] : []; });
+    // way -1: everything back to where it was, so that rooms and fixed parts are found by their place. 1: to where it is today, together with what has come out of the parcel
+    function shift({ D, x, y, old }, way) {
+        for (const e of els(D.el)) {
+            if (has(e, 'rect')) { const r = rect(e); moveTo(e, [r[0] + way * x, r[1] + way * y]); } else if (has(e, 'x') && has(e, 'y')) { set(e, 'x', num(get(e, 'x')) + way * x); set(e, 'y', num(get(e, 'y')) + way * y); }
+            if (way > 0 && !old.has(e)) { for (const w of els(e, 'Wire')) { const v = get(w, 'nodes'); if (v) { set(w, 'nodes', v.split(';').map((q, i) => +(num(q) + (i % 2 ? y : x)).toFixed(4)).join(';')); } } }
+        }
+    }
     function crateAt(root) {      // where new cargo is put down
         const w = els(root, 'WayPoint'), c = w.find(x => get(x, 'spawn') === 'Cargo') || w.find(x => get(x, 'spawn') === 'Human'); if (c) { return [Math.round(num(get(c, 'x'))), Math.round(num(get(c, 'y')))]; }
         const h = els(root, 'Hull').map(rect).sort((a, b) => b[2] * b[3] - a[2] * a[3])[0]; return h ? [Math.round(h[0] + h[2] / 2), Math.round(h[1] - h[3] / 2)] : [0, 0];
@@ -581,7 +677,7 @@
         return made;
     }
     // still lies beside the crate: something somebody could carry away, but nobody has
-    const besideCrate = (D, e) => { const c = crateAt(D.el), r = rect(e); return beside(e) && Math.hypot(r[0] - c[0], r[1] - c[1]) < 600; };
+    const besideCrate = (D, e, any) => { const c = crateAt(D.el), r = rect(e); return (any ? canPick(e) && !attached(e) : beside(e)) && Math.hypot(r[0] - c[0], r[1] - c[1]) < 600; };
     // takes a thing with everything inside it out of one part of a submarine and puts it down in another one. num: the number a thing has to get, if there is one. goes: what inside it comes along
     function carry(A, B, e, xy, num, goes) {
         const group = A.inside(e, goes), map = new Map(); A.take(e);
@@ -617,6 +713,8 @@
             if (IS.item.has(low(get(e, 'pendingswap')))) { cut(e, 'pendingswap', { y: id(e), k: mountOf(e) }); }
             els(e, 'Fabricator').forEach((c, no) => { if (IS.item.has(low(get(c, 'fabricateditemidentifier')))) { for (const n of RECIPE) { if (has(c, n)) { cut(c, n, { c: ['Fabricator', no] }); } } } });
         }
+        // a spawn point for a DLC job is for anybody until the DLC is back, the game would drop the name with an error (WayPoint.Load, JobPrefab.Get)
+        for (const e of els(D.el, 'WayPoint')) { if (T.jobs[low(get(e, 'job'))]) { const i = at(e, 'job'), was = look(e, i), key = spot(e), z = els(D.el, 'WayPoint').filter(x => spot(x) === key).indexOf(e); e.a.splice(i, 1); steps(P).push(Object.assign({ o: 'iattr', m: null, sc: where, at: key, c: null }, z ? { z } : {}, was, { w: null })); } }      // z: not the first one in the very same place
         // things without a stand-in: out of the submarine and into the parcel, with everything inside them
         const crate = [], away = new Set();
         for (const e of items) {
@@ -626,7 +724,7 @@
             for (const x of group) { for (const [, y] of pointers(x)) { if (!ids.has(y) && !out.has(y)) { const k = D.by.get(y) || D.ship.decks.map(q => q.by.get(y)).find(q => q); if (k) { ext[y] = (k.n === 'Item' && mark(P, k)) || spot(k); } } } }
             if (h && !group.includes(h.e)) { const m = mark(P, h.e), was = spot(h.e), q = D.take(e); home = { m, at: was, c: h.c, s: h.s, p: q.p }; }
             for (const y of ids) {      // whoever points at it
-                for (const [k, a] of refs.get(y) || []) { if (away.has(k) || group.includes(k) || !has(k, a)) { continue; } const was = look(k, at(k, a)), l = get(k, a).split(','), keep = l.filter(z => !ids.has(z.trim())); if (keep.length === l.length) { continue; } const m = k.n === 'Item' ? mark(P, k) : null, p = spot(k); if (keep.length) { set(k, a, keep.join(',')); } else { drop(k, a); } back.push(Object.assign({ m, at: p }, was, { w: keep.length ? raw(k, a) : null })); }
+                for (const [k, a] of refs.get(y) || []) { if (away.has(k) || group.includes(k) || !has(k, a)) { continue; } const was = look(k, at(k, a)), l = get(k, a).split(','), keep = l.filter(z => !ids.has(z.trim())); if (keep.length === l.length) { continue; } const m = k.n === 'Item' ? mark(P, k) : null, p = k.n === 'LinkedSubmarine' ? k.n + '#' + els(D.el, k.n).indexOf(k) : spot(k); if (keep.length) { set(k, a, keep.join(',')); } else { drop(k, a); } back.push(Object.assign({ m, at: p }, was, { w: keep.length ? raw(k, a) : null })); }
             }
             for (const [k, [x, c, s]] of outs) { const b = slots(boxes(x)[c]); crate.push([get(k, 'ID'), { id: get(x, 'ID'), c, s, p: b[s].indexOf(get(k, 'ID')) }]); }
             const g = group.map(x => { away.add(x); return Object.assign(D.pull(x), { id: get(x, 'ID') }); }); steps(P).push({ o: 'park', sc: where, g, h: home, ext, back, t: id(e) });
@@ -644,7 +742,7 @@
         // Wires that lost an end: how many are still plugged in. One without any goes into the parcel with the DLC parts it connected, it would only lie around, and the crew's bots tidy up
         for (const e of items) {
             const n = get(e, 'ID'), m = fate.get(e) === 'keep' && had.get(n) && marksOf(e).find(x => !isOwn(x)), left = D.wired(e) ? D.ends.get(n).length : 0; if (!m) { continue; } P.ends[m] = left;
-            if (!left && !D.in(e)) { steps(P).push({ o: 'park', sc: where, g: [Object.assign(D.pull(e), { id: n })], h: null, ext: {}, back: [], t: id(e) }); R.wires++; }
+            if (!left && !D.in(e)) { const dw = D.items().filter(k => k !== e && els(k, 'ConnectionPanel').some(p => words(p, 'disconnectedwires').some(y => y.trim() === n))).map(k => ({ m: mark(P, k), at: spot(k) })); steps(P).push({ dw, o: 'park', sc: where, g: [Object.assign(D.pull(e), { id: n })], h: null, ext: {}, back: [], t: id(e) }); R.wires++; }
         }
         if (crate.length) { crateOff(S, P, R, D, crate); }
     }
@@ -681,11 +779,13 @@
         for (const o of S.over) { const l = flat(o.e, D.ship.numbers()); for (const x of l) { moveTo(x, crateAt(D.el)); D.add(x); } const k = o.h + '/' + o.c + '/' + o.s; (piles.get(k) || piles.set(k, []).get(k)).push(l[0]); }
         const crates = stow(D, [...piles.values()], () => PRE + (++P.marks)); steps(P).push({ o: 'over', sc: [name, 0], crates, l: S.over.map(o => ({ m: o.m, h: o.h, c: o.c, s: o.s })) }); R.crated += S.over.length;
     }
-    function healthOff(S, P, who, hl, R) {
-        for (const [box, l] of [[hl, null], ...els(hl, 'LimbHealth').map(x => [x, get(x, 'i')])]) { for (const a of els(box, 'Affliction')) { if (IS.condition.has(low(get(a, 'identifier')))) { steps(P).push(Object.assign({ o: 'pel', who, c: ['health', l], d: 'condition' }, pull(box, a))); R.conditions++; } } }
+    // Whoever dies starts to count their missions from zero (Character.Kill) and loses some of their skills (RespawnManager.ReduceCharacterSkillsOnDeath). Nothing else in the game does that
+    const life = i => [num(get(i, 'missionscompletedsincedeath')) || 0, els(i, 'job').flatMap(j => els(j, 'skill')).reduce((n, x) => n + (num(get(x, 'level')) || 0), 0)];
+    function healthOff(S, P, who, hl, R, z) {
+        for (const [box, l] of [[hl, null], ...els(hl, 'LimbHealth').map(x => [x, get(x, 'i')])]) { for (const a of els(box, 'Affliction')) { if (IS.condition.has(low(get(a, 'identifier')))) { steps(P).push(Object.assign({ o: 'pel', who, c: ['health', l], d: 'condition' }, z ? { z } : {}, pull(box, a))); R.conditions++; } } }
     }
     function personOff(S, P, R, who, box, info) {      // box holds inventory, health and orders; info is the character itself
-        for (const x of els(box, 'inventory')) { invOff(S, P, R, x, who, null); } for (const x of els(box, 'health')) { healthOff(S, P, who, x, R); }
+        for (const x of els(box, 'inventory')) { invOff(S, P, R, x, who, null); } for (const x of els(box, 'health')) { healthOff(S, P, who, x, R, info && life(info)); }
         for (const x of els(box, 'orders')) {      // orders of the DLC, and those about a part that is parked. t: which part, a parked submarine keeps its numbers
             for (const o of els(x, 'order')) {
                 const a = aim(S, o), t = a && a.t, item = t && t.n === 'Item'; if (!(a && S.lent) && !(item && isDlc(t) && !T.stand[id(t)]) && !IS.order.has(low(get(o, 'id')))) { continue; }
@@ -719,22 +819,26 @@
     // ------------------------------------------------------------------ taking the DLC out
     function state(S) {
         const cur = get(S.root, 'submarine'), subs = [...S.subs].map(([name, d]) => ({ name, dlc: needsLoan(d), current: name === cur, tier: tier(d) }));
-        return { dlc: dlcOn(S), parked: !!parcelEl(S), version: get(S.root, 'version'), newer: newer(get(S.root, 'version'), T.game), when: num(get(S.root, 'savetime')), sub: cur, subs, players: els(S.chars.root, 'CharacterCampaignData').map(c => get(c, 'name')), packs: packs(S),
+        return { dlc: dlcOn(S), parked: !!parcelEl(S), had: !dlcOn(S) && !parcelEl(S) && traces(S), version: get(S.root, 'version'), newer: newer(get(S.root, 'version'), T.game), when: num(get(S.root, 'savetime')), sub: cur, subs, players: els(S.chars.root, 'CharacterCampaignData').map(c => get(c, 'name')), packs: packs(S),
             bank: num(get(child(S.camp, 'Wallet') || S.camp, 'balance')), place: (() => { const l = S.map && base(S, 'loc:' + get(S.map, 'currentlocation')); return l ? get(l, 'name') : ''; })(), seed: get(S.root, 'mapseed'), needsLoan: subs.some(s => s.current && s.dlc) };
     }
+    // Has the DLC been on in this campaign, although nothing of it can be switched here? The game leaves traces when it saves without it: the standing with the Descendants, recipes, what is on submarines not in use or with players who were away. Or our own labels are there and the parcel is not
+    const traces = S => (!!S.meta && els(S.meta, 'Data').some(d => IS.faction.has(low(get(d, 'key')).split('.').pop()))) || els(S.camp, 'unlockedrecipe').some(isDlc) || things(S).some(e => isDlc(e) || marksOf(e).some(m => !isOwn(m)));
     const newer = (a, b) => { const x = (a || '').split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 4; i++) { if ((x[i] || 0) !== (y[i] || 0)) { return (x[i] || 0) > (y[i] || 0); } } return false; };
     const inPockets = S => { const r = [], go = inv => { for (const e of els(inv, 'Item')) { r.push(e); els(e, 'inventory').forEach(go); } }; for (const w of people(S)) { els(w.box, 'inventory').forEach(go); } return r; };      // all things anybody carries, always in the same order
     const notOnePair = why => new Problem('mixed', 'These two files do not belong together. ' + why);
+    // A DLC thing in the character file although the DLC is off: is that the file from before the switch? Then the same person still has what the parcel has taken from them. Anything else is from a day with the DLC on by mistake: the game keeps the pockets of somebody who is away as they are (CharacterCampaignData.Save)
+    const before1 = (S, P) => { const took = new Set(P.steps.filter(s => s.who && (s.o === 'npark' || s.o === 'stand')).map(s => s.who.k + '|' + id(one(s.v || s.x)))); return people({ chars: S.chars, camp: new El('') }).flatMap(w => { const r = [], go = v => { for (const e of els(v, 'Item')) { if (isDlc(e) && [w.key, w.old, veil(w.key)].some(k => took.has(k + '|' + id(e)))) { r.push(e); } els(e, 'inventory').forEach(go); } }; els(w.box, 'inventory').forEach(go); return r; })[0]; };
 
     async function off(input, opt) {
         opt = opt || {}; const S = await open(input); if (parcelEl(S)) { throw new Problem('already', 'This save already carries parked Home & Harbor things. Switch it back first.'); }
         if (!dlcOn(S)) { throw new Problem('nodlc', 'Home & Harbor is not switched on in this save, so there is nothing to take out.'); } needMap(S);
-        const P = { v: 3, tool: T.version, game: get(S.root, 'version'), seed: get(S.root, 'mapseed'), marks: 0, steps: [], parts: [], extra: [], ends: {}, old: [] }, R = { parked: [], stands: [], conditions: 0, wires: 0, jobs: [], cargo: 0, creatures: 0, subs: [], crated: 0, notes: [] };
+        const P = { v: 4, tool: T.version, game: get(S.root, 'version'), seed: get(S.root, 'mapseed'), marks: 0, steps: [], parts: [], extra: [], ends: {}, old: [], loops: loopsOf(S), step: num(get(S.map, 'worldstepcount')) }, R = { parked: [], stands: [], conditions: 0, wires: 0, jobs: [], cargo: 0, creatures: 0, hires: 0, subs: [], crated: 0, notes: [] };
         // labels that are there already, for example in a submarine that was copied out of a switched-off campaign: they come off, and go on again if nobody plays in between
         for (const D of decks(S)) { D.items().forEach((e, i) => { if (marksOf(e).length) { P.old.push([D.sub, D.no, i, look(e, at(e, 'Tags'))]); D.forget(e); unmark(e); D.note(e); } }); }
         inPockets(S).forEach((e, i) => { if (marksOf(e).length) { if (!P.old.some(x => x[0] !== null)) { throw notOnePair('The character file comes from a save where Home & Harbor is already switched off. Take the one that was saved together with this save.'); } P.old.push([null, 0, i, look(e, at(e, 'Tags'))]); unmark(e); } });
         // header: the package list, the colour the save has in the list, where it says the crew is
-        const l = splitPacks(get(S.root, 'selectedcontentpackagenames')), was = raw(S.root, 'selectedcontentpackagenames'); P.pack = l.map((p, i) => [i, p]).filter(x => isPack(x[1])); set(S.root, 'selectedcontentpackagenames', l.filter(p => !isPack(p)).join('|')); steps(P).push({ o: 'packs', v: was, w: raw(S.root, 'selectedcontentpackagenames') });
+        const l = splitPacks(get(S.root, 'selectedcontentpackagenames')), was = raw(S.root, 'selectedcontentpackagenames'); P.pack = l.map((p, i) => [i, p]).filter(x => isPack(x[1])); set(S.root, 'selectedcontentpackagenames', l.filter(p => !isPack(p)).join('|')); steps(P).push({ o: 'packs', v: was, w: raw(S.root, 'selectedcontentpackagenames') }); R.mods = l.filter(p => p && !isPack(p) && low(p) !== 'vanilla').length;
         if (get(S.root, 'accentcolor') === T.accent) { takeAttr(S, P, ['root'], S.root, 'accentcolor'); }
         if (IS.place.has(low(get(S.root, 'locationtype')))) { changeAttr(S, P, ['root'], S.root, 'locationtype', T.standplace); }
         // the campaign's own DLC notes; anything this tool has never heard of is copied as well, in case a later version of the DLC adds to them
@@ -742,11 +846,13 @@
         for (const a of S.camp.a) { if (!KNOWN.a.has(low(a[0]))) { P.extra.push(['a', a[0], a[1]]); } }
         for (const x of els(S.camp)) { if (T.sections.some(n => low(n) === low(x.n))) { takeEl(S, P, ['camp'], S.camp, x, 'section'); } else if (!KNOWN.e.has(low(x.n))) { P.extra.push(['e', x.n, xml(x)]); } }
         const em = child(S.camp, 'eventmanager'); if (em) { takeNames(S, P, ['camp', 'eventmanager'], em, 'QueuedEventsForNextRound', x => IS.event.has(x)); }
-        const cg = child(S.camp, 'cargo'); if (cg) { for (const x of els(cg, 'item')) { if (IS.item.has(low(get(x, 'id')))) { takeEl(S, P, ['camp', 'cargo'], cg, x, 'cargo'); R.cargo += num(get(x, 'qty')) || 1; } } }
-        mapOff(S, P, R);
+        const cg = child(S.camp, 'cargo'); if (cg) { for (const x of els(cg, 'item')) { if (IS.item.has(low(get(x, 'id')))) { takeEl(S, P, ['camp', 'cargo'], cg, x, 'cargo'); if (low(get(x, 'deliverimmediately')) !== 'true') { R.cargo += num(get(x, 'qty')) || 1; } } } }
+        S.diary = await readDiary(S); mapOff(S, P, R);
         // An ordinary monster that sits in a cage of the DLC goes with it. Without the cage the game would put it down loose among the crew (CampaignMode.LoadCreatures). A pet does no harm and stays
         const cages = new Set(things(S).filter(e => isDlc(e) && !T.stand[id(e)]).flatMap(seats));
         for (const n of ['creatures', 'pets']) { const s = child(S.camp, n); if (s) { for (const c of els(s)) { const no = get(c, 'controllerid'), caged = cages.has(no) && !child(c, 'petbehavior'); if (caged || IS.creature.has(low(get(c, 'speciesname')))) { takeEl(S, P, ['camp', n], s, c, 'creature'); R.creatures++; if (caged) { steps(P)[steps(P).length - 1].c = no; } } } } }
+        // One of the DLC's own people who is hired but has not come on board yet is given their things the first time they do (CrewManager.InitializeCharacter). Without the DLC those would be what their job brings, once and for all. So they wait until the DLC is back
+        const bots = child(S.camp, 'bots'); if (bots) { for (const c of els(bots, 'Character')) { if (IS.npcset.has(low(get(c, 'npcsetid'))) && low(get(c, 'startitemsgiven')) === 'false' && !child(c, 'inventory')) { takeEl(S, P, ['camp', 'bots'], bots, c, 'hire'); R.hires++; } } }
         const cur = get(S.root, 'submarine'), loaned = S.lent = S.subs.has(cur) && needsLoan(S.subs.get(cur)); S.over = S.subs.has(cur) ? [] : null;
         for (const w of people(S)) { personOff(S, P, R, /^p/.test(w.key) ? Object.defineProperty(Object.assign({ k: veil(w.key) }, w.info ? { f: veil(w.face) } : {}), 'n', { value: w.n }) : { k: w.key, n: w.n }, w.box, w.info); }
         // submarines
@@ -754,9 +860,10 @@
         for (const [name, doc] of [...S.subs]) { if (needsLoan(doc)) { if (name !== cur) { parkSub(S, P, name, doc); R.subs.push({ name, how: 'parked' }); } } else if (loaned && opt.loan && !opt.loan.data && opt.loan.name === name) { last = name; } else if (!subOff(S, P, R, name) && !(name === cur && S.over && S.over.length) && !P.old.some(x => x[0] === name)) { S.clean.add(name); } }
         const sails = S.subs.get(cur); if (sails && !loaned && S.subs.size === 1 && R.subs.length && low(get(sails.root, 'initialsuppliesspawned')) !== 'true') { steps(P).push({ o: 'attr', p: ['sub:' + cur], n: 'initialsuppliesspawned', v: raw(sails.root, 'initialsuppliesspawned'), w: 'true' }); setRaw(sails.root, 'initialsuppliesspawned', 'true'); S.clean.delete(cur); }      // the DLC one is parked and only this one is left: the game would take them for a new crew and put supplies on board (AutoItemPlacer.cs)
         if (loaned) { last = await loan(S, P, R, cur, opt.loan); overOff(S, P, R, last); subOff(S, P, R, last); }      // after the crew's things have moved over: there may be DLC things among them
-        P.bare = S.meta.s; P.sum = sum(S); R.parcel = await writeParcel(S, P); R.state = state(S); R.left = leftovers(S);
+        P.bare = S.meta.s; P.mid = decks(S).map(D => [D.sub, D.no, outline(D.el)]); P.sum = sum(S); R.parcel = await writeParcel(S, P); R.state = state(S); R.left = leftovers(S);
         const out = await close(S); return Object.assign(out, { report: R, parcel: P });
     }
+    const PAID = ['purchasedlostshuttles', 'purchasedhullrepairs', 'purchaseditemrepairs'];      // repairs somebody has paid for: the game does them on the submarine the next round starts with (CampaignMode.Start)
     const KNOWN = { a: setOf(['purchasedlostshuttles', 'purchasedhullrepairs', 'purchaseditemrepairs', 'cheatsenabled', 'money', ...T.campaign]),
         e: setOf(['campaignsettings', 'stats', 'traitormanager', 'wallet', 'eventmanager', 'eventlog', 'unlockedrecipe', 'metadata', 'map', 'cargo', 'upgrademanager', 'pendingupgrades', 'creatures', 'pets', 'bots', 'savedexperiencepoints', 'crewwideorders', 'activeorders', ...T.sections]) };
 
@@ -770,15 +877,29 @@
     // a submarine's class: written down, or by its price (SubmarineInfo.GetDefaultTier)
     const tier = d => num(get(d.root, 'tier')) || ((num(get(d.root, 'price')) || 0) > 20000 ? 3 : num(get(d.root, 'price')) > 10000 ? 2 : 1);
     // how many things that are screwed to the wall and wired belong to the borrowed submarine: they could be taken off and sold
-    const fitted = l => l.flatMap(D => D.items()).filter(e => marksOf(e).some(isOwn) && els(e, 'ConnectionPanel').length && els(e, 'Holdable').length).length;
+    const loosens = e => els(e, 'ConnectionPanel').length > 0 && els(e, 'Holdable').length > 0, fitted = l => l.flatMap(D => D.items()).filter(e => marksOf(e).some(isOwn) && loosens(e)).length;
+    // What lies about in a submarine file, on the floor or in a cabinet, stays out: otherwise one that somebody has packed in the editor would bring all of it along for nothing. What a device or a rack is loaded with comes along, but only if it is of the kinds
+    // that the game's own submarines are loaded with (LOADED, with the most of each kind: about twice of what the best loaded one has), or for a device a mod's own kind that counts as its fuel or ammunition. Not an ordinary kind: Tags is a text field in the submarine editor. Batteries and oxygen tanks are few because a dock
+    // or a generator fills them up again, and then a shop takes them. None of the game's own has more than 45 loose things, nearly all of that in circuit boxes and loaders. Whatever another part points at stays as well
+    const LOOSE = 100, LOADED = bare({ batterycell: 4, oxygentank: 4, fuelrod: 4, divingmask: 4, divingsuit: 4, extinguisher: 16, chaingunammobox: 12, coilgunammobox: 12, pulselaserammobox: 12, flakcannonammobox: 12, railgunshell: 24, depthchargeshell: 24, depthdecoyshell: 24 }), REFILL = /(^|,)\s*(mobilebattery|oxygensource)\s*(,|$)/i, ordinary = i => i in T.label || (T.also || []).includes(i), FUEL = /(^|,)\s*(\w+ammo|reactorfuel|mobilebattery|oxygensource)\s*(,|$)/i;
+    const cabinet = e => els(e, 'Fabricator').length || els(e, 'Deconstructor').length || (!els(e, 'ConnectionPanel').length && boxes(e).reduce((n, b) => n + slots(b).length, 0) > 8), built = (h, x) => (T.always[id(h)] || []).includes(id(x));      // built: what the game itself puts into every such thing
+    const load = (D, x) => { const h = D.in(x).e; return !isDlc(x) && (id(x) in LOADED || built(h, x) || (els(h, 'ConnectionPanel').length > 0 && !ordinary(id(x)) && FUEL.test(get(x, 'Tags') || ''))); };
+    const most = x => id(x) in LOADED ? LOADED[id(x)] : ordinary(id(x)) ? LOOSE : REFILL.test(get(x, 'Tags') || '') ? 4 : 24;
+    function bringNot(decks) {
+        let kept = 0, out = 0; const many = new Map(), fits = x => { const n = (many.get(id(x)) || 0) + 1; many.set(id(x), n); return n <= most(x); }, taken = (D, e) => canPick(e) && !attached(e) && !D.wired(e) && !D.up(e).some(h => els(h, 'CircuitBox').length > 0 || (els(h, 'Planter').length > 0 && els(e, 'Growable').length > 0)) && (!!D.in(e) || !['NonInteractable', 'NonPlayerTeamInteractable'].some(q => low(get(e, q)) === 'true'));      // taken: also hidden things, a shop buys them from the submarine (CargoManager.FindAllSellableItems), and what is in a locked cabinet: a device that is linked to it uses that
+        const l = decks.flatMap(D => { const aimed = new Set(els(D.el).flatMap(e => pointers(e).filter(p => p[0] !== 'contained').map(p => p[1]))); return D.items().filter(e => taken(D, e) && !D.inside(e).some(x => aimed.has(get(x, 'ID')))).map(e => ({ D, e, h: D.in(e) })); });
+        const device = r => !!r.h && els(r.h.e, 'ConnectionPanel').length > 0;      // first what the devices need, then the racks
+        for (const { D, e, h } of [...l.filter(device), ...l.filter(r => !device(r))]) { if (D.by.get(get(e, 'ID')) !== e) { continue; } const all = D.inside(e); if (h && !cabinet(h.e) && all.every(x => load(D, x)) && fits(e) && ++kept <= LOOSE) { continue; } D.take(e); for (const x of all) { D.pull(x); out++; } }
+        return out;
+    }
     // everything the crew could carry over goes into crates on the borrowed submarine and is labelled, so it can go back to its old place
     async function loan(S, P, R, cur, pick) {
         const others = [...S.subs.keys()].filter(n => n !== cur && !needsLoan(S.subs.get(n)));
         if (!pick) { throw new Problem('loan', 'The crew\'s submarine "' + cur + '" is built from Home & Harbor parts, so it needs a stand-in while the DLC is off.', { sub: cur, own: others }); }
-        let name = pick.name; const bought = !!pick.data, dlc = () => new Problem('loandlc', 'That submarine is part of Home & Harbor too. Pick one that is not.');
+        let name = pick.name; const bought = !!pick.data, dlc = () => new Problem('loandlc', 'That submarine needs Home & Harbor too. Pick one that does not.');
         if (bought) {      // the name in the file counts, not the name of the file
             let doc = null; try { doc = parse(text(await gunzip(pick.data))); } catch (e) { if (!(e instanceof Problem)) { throw e; } if (e.code === 'big') { throw e; } } if (!doc || low(doc.root.n) !== 'submarine') { throw new Problem('notsub', 'That file is not a Barotrauma submarine, or it is damaged.'); }
-            if (needsLoan(doc)) { throw dlc(); } if (low(get(doc.root, 'type') || 'player') !== 'player') { throw new Problem('notsub', 'That file is not a submarine a crew can use.'); }
+            if (needsLoan(doc) || (get(doc.root, 'requiredcontentpackages') || '').split(/[,\uFF0C]/).some(isPack)) { throw dlc(); } if (low(get(doc.root, 'type') || 'player') !== 'player') { throw new Problem('notsub', 'That file is not a submarine a crew can use.'); }
             name = get(doc.root, 'name') || name; if (name.length > 100 || /[\p{Cc}<>:"/\\|?*]/u.test(name)) { throw new Problem('notsub', 'The name inside that submarine file can\'t be used as a file name, so the game would refuse the save. Pick another one.'); }      // SaveUtil.cs
             const mine = tier(S.subs.get(cur)), other = tier(doc);
             if (other > mine) { throw new Problem('notsub', 'That is a tier ' + other + ' submarine. The crew\'s own one is tier ' + mine + ', so the one to borrow can be tier ' + mine + (mine > 1 ? ' or lower' : '') + '. Pick another one.', { tier: mine }); }
@@ -787,14 +908,16 @@
             for (const s of scopes(doc.root)) { for (const e of els(s, 'Item')) { unmark(e); } } S.subs.set(name, doc);
         } else if (!S.subs.has(name)) { throw new Problem('notsub', 'The crew does not own a submarine called "' + name + '".'); } else if (needsLoan(S.subs.get(name))) { throw dlc(); }
         const big = shipOf(S, cur), small = shipOf(S, name), root = small.doc.root, step = { o: 'loan', from: cur, to: name, bought, f: fileOf(S, cur), l: [], w: [], r: [], crates: [] };
+        for (const n of PAID) { if (low(get(S.camp, n)) === 'true') { changeAttr(S, P, ['camp'], S.camp, n, 'false'); } }      // those for the crew's own one wait until it is back
         step.x = docText(big.doc); step.s = raw(root, 'initialsuppliesspawned'); setRaw(root, 'initialsuppliesspawned', 'true');      // no free supplies: the crew brings its own
         const own = child(S.root, 'ownedsubmarines'); step.a = raw(S.root, 'submarine'); set(S.root, 'submarine', name);
         if (own) { const e = els(own, 'sub').find(x => get(x, 'name') === cur); if (e) { step.e = pull(own, e); } if (bought) { add(own, one('<sub name="' + enc(name) + '" />')); } }
         // what belongs to the borrowed submarine is marked as its own: everything in one from a file, which leaves again, otherwise what somebody could take away
-        if (bought) { step.all = 1; } for (const D of small.decks) { for (const e of D.items()) { if (bought || canPick(e)) { addMarks(e, [OWN + (has(e, 'Tags') ? '' : 'x')]); } } }
+        let left = 0; if (bought) { step.all = 1; left = bringNot(small.decks); } for (const D of small.decks) { for (const e of D.items()) { if (bought || canPick(e)) { addMarks(e, [OWN + (has(e, 'Tags') ? '' : 'x')]); } if (bought && canPick(e)) { wear(e); } } }      // nobody has paid for what lies in a file: the shops don't buy it either
         if (bought) { step.fit = fitted(small.decks); }
         const to = small.decks[0], xy = crateAt(root), piles = new Map();
         for (const D of big.decks) {
+            if (D.no && has(D.el, 'location')) { continue; }      // a shuttle that was left behind in some level: nobody gets at what is on board, and the game leaves it there as well (TransferItemsBetweenSubs: only docked submarines)
             const way = new Map(), aimed = new Set(els(D.el).flatMap(e => pointers(e).map(p => p[1])));
             // 1: taken along by itself, 2: comes along in what it lies in, 0: stays with the parked submarine. Loose DLC things with a vanilla relative come along like ordinary ones, unless they lie in a DLC container that is parked itself.
             const goes = e => {
@@ -814,16 +937,19 @@
             }));
         }
         step.crates = stow(to, stacks, () => PRE + (++P.marks)); steps(P).push(step); dropSub(S, cur); S.clean.delete(name);
-        R.subs.push({ name: cur, how: 'loan', to: name, crates: step.crates.length, moved: step.l.length }); return name;
+        R.subs.push({ name: cur, how: 'loan', to: name, crates: step.crates.length, moved: step.l.length, left }); return name;
     }
 
     // anything of the DLC still standing somewhere it could trip the game. Names that people give and seeds may be anything
-    const FREE = setOf(['name', 'currentlocation', 'originalname', 'rawname', 'submarine', 'text', 'tags', 'description', 'exhaustedeventsets', 'takenitems', 'ownername', 'writtenname', 'labels', 'signals', 'output', 'factionid', 'merchantfaction', 'seed', 'mapseed', 'selectedcontentpackagenames',
-        'value', 'value1', 'value2', 'targetsignal', 'falseoutput', 'expression', 'containablerestrictions', 'activatingitems', 'targetcharacters', 'welcomemessage']);      // what a player types into a device, and what a mod's device is told to look for: only compared, never looked up
+    const FREE = setOf(['name', 'currentlocation', 'originalname', 'rawname', 'submarine', 'text', 'tags', 'description', 'exhaustedeventsets', 'takenitems', 'ownername', 'writtenname', 'labels', 'signals', 'output', 'factionid', 'merchantfaction', 'soldbyfaction', 'seed', 'mapseed', 'selectedcontentpackagenames',
+        'value', 'value1', 'value2', 'targetsignal', 'falseoutput', 'expression', 'containablerestrictions', 'activatingitems', 'targetcharacters', 'welcomemessage', 'statidentifier', 'savesubmarine',
+        'roomname', 'layer', 'layerhiddenbydefault', 'idcarddesc', 'idcardtags', 'separator', 'msg', 'msgwhendropped', 'linestartsymbol', 'sonarlabel', 'linkwithotherventsidortag', 'autointeractwithcontainedtags', 'disallowattachingovertags', 'friendlytag', 'ownertags', 'ownernamelocalized', 'specialtag', 'disallowedupgrades']);      // what a player types into a device, and what a mod's device is told to look for: only compared, never looked up
     function leftovers(S) {
         const typed = /^(msg\d+|header|body)$/i, bad = [], all = new Set([...IS.item, ...IS.place, ...IS.faction, ...IS.mission, ...IS.condition, ...IS.order, ...IS.creature, ...IS.wall]), SAFE = setOf(['eventlog', 'unlockedrecipe', 'metadata', 'lifetimestock']);
-        const go = (e, path) => { for (const a of e.a) { if (FREE.has(low(a[0])) || typed.test(a[0]) || a[1].length > 4000) { continue; } for (const v of dec(a[1]).split(/[,;|]/)) { if (all.has(low(v.trim()))) { bad.push(path + '/' + e.n + '@' + a[0] + '=' + v); } } }
-            for (const k of e.k) { if (isEl(k) && !(e === S.camp && !KNOWN.e.has(low(k.n))) && !SAFE.has(low(k.n)) && low(k.n) !== 'requireditem' && !IS.part.has(low(k.n)) && low(k.n) !== 'previousswapstate') { go(k, path + '/' + e.n); } } };
+        // What a code mod keeps in the save may name anything: its values at the campaign and at a place, and its components. Of the game's own components only these names matter, all others are shown or compared, or do no more than an error line in the console (EntitySpawnerComponent)
+        const LOOKED = setOf(['identifier', 'fabricateditemidentifier', 'usedresource', 'prefab']), SPOT = setOf(['type', 'originaltype', ...FACTIONS]), mods = (e, n, part) => part ? !LOOKED.has(n) : e === S.camp ? !KNOWN.a.has(n) : e.n === 'location' && !SPOT.has(n);
+        const go = (e, path, part) => { for (const a of e.a) { if (FREE.has(low(a[0])) || mods(e, low(a[0]), part) || typed.test(a[0]) || a[1].length > 4000) { continue; } for (const v of dec(a[1]).split(/[,;|]/)) { if (all.has(low(v.trim()))) { bad.push(path + '/' + e.n + '@' + a[0] + '=' + v); } } }
+            for (const k of e.k) { if (isEl(k) && !(e === S.camp && !KNOWN.e.has(low(k.n))) && !SAFE.has(low(k.n)) && low(k.n) !== 'requireditem' && !IS.part.has(low(k.n)) && low(k.n) !== 'previousswapstate' && !(e.n === 'location' && !PLACE.has(low(k.n)))) { go(k, path + '/' + e.n, e.n === 'Item' ? !['inventory', 'upgrade', 'itemstats'].includes(low(k.n)) : part && k.n !== 'Item'); } } };
         go(S.root, ''); go(S.chars.root, 'people'); for (const [n, d] of S.subs) { go(d.root, n); } return bad;
     }
 
@@ -833,45 +959,61 @@
     // Either way built-in devices come back: nobody can sell those, and guns that a shipyard has replaced are offered at their mounts
     async function on(input, opt) {
         opt = opt || {}; const S = await open(input); let P = await readParcel(S);
-        const R = { back: 0, stands: 0, places: 0, homeless: [], lost: [], traded: [], subs: [], dropped: [], changed: 0, claimed: [], replaced: [], older: false, wires: 0, fresh: false }; const e = parcelEl(S);
+        const R = { back: 0, stands: 0, places: 0, homeless: [], lost: [], traded: [], subs: [], dropped: [], changed: 0, claimed: [], replaced: [], ended: [], older: false, wires: 0, fresh: false }; const e = parcelEl(S);
         if (e || opt.old) { needMap(S); }
         if (e) { pull(S.meta, e); if (P.bare && !els(S.meta).length) { S.meta.k = []; S.meta.s = true; } S.fresh = R.fresh = sum(S) === P.sum; }
         else if (opt.old) { const o = await off(opt.old, opt); P = o.parcel; S.old = true; if (P.seed !== get(S.root, 'mapseed')) { throw new Problem('othermap', 'The two saves are from different campaigns: their maps do not match.'); } }
         else { throw new Problem(dlcOn(S) ? 'on' : 'noparcel', dlcOn(S) ? 'Home & Harbor is already switched on in this save.' : 'There are no parked Home & Harbor things in this save.'); }
         if (!S.subs.size) { throw new Problem('nosub', 'There is no submarine in this save.'); }
-        const theirs = inPockets({ chars: S.chars, camp: new El('') }), odd = dlcOn(S) ? null : theirs.find(isDlc);      // only what the character file says: hired crew and animals are in the .save. Somebody still has one of the stand-ins: it is the right file, and a mod has a thing with the same id
-        const kinds = new Map(P.steps.filter(s => s.o === 'stand').map(s => [s.m, id(one(s.w))])); if (theirs.some(e => marksOf(e).some(m => kinds.has(m) && kinds.get(m) !== id(e)))) { throw notOnePair('The character file comes from another round of this campaign. Take the one that was saved together with this save.'); }
+        const theirs = inPockets({ chars: S.chars, camp: new El('') }), odd = dlcOn(S) ? null : before1(S, P);      // only what the character file says: hired crew and animals are in the .save. Somebody still has one of the stand-ins: it is the right file, and a mod has a thing with the same id
+        const kinds = new Map(P.steps.filter(s => s.o === 'stand').map(s => [s.m, id(one(s.w))])); const alien = theirs.find(e => marksOf(e).some(m => kinds.has(m) && !sameKind(kinds.get(m), id(e)))); if (alien) { throw notOnePair('The character file comes from another round of this campaign. Take the one that was saved together with this save. (Somebody carries ' + id(alien) + ' with a mark of this tool. If a mod has made that, put it down, save and try again.)'); }
         if (odd && !theirs.some(e => marksOf(e).some(m => kinds.has(m)))) { throw notOnePair('The character file comes from a save where Home & Harbor is switched on. Take the one that was saved together with this save. (Somebody carries ' + id(odd) + '. If that is from a mod, put it down, save and try again.)'); }
-        Object.assign(S, { P, R, sold: opt.sold || (/^1\.[01]$/.test(P.tool || '1.0') ? 'back' : 'stay'), crew: people(S).map(w => Object.assign(w, { sign: veil(w.key) })), given: new Set(), homeless: [], now: new Map(), came: new Map(), told: new Map(), late: [], rest: [], home: new Set(), strays: new Map(), own: new Map(), mine: new Map(), ours: new Map(), stands: new Set(P.steps.filter(s => s.o === 'stand').map(s => s.m)), spill: [], drawn: [], waits: [], shut: new Set(), gone: new Set(), gave: new Map() });
-        const own = new Set(P.steps.flatMap(s => s.crates || [])), here = things(S), had0 = S.fresh ? [] : here.filter(e => !isDlc(e) && !marksOf(e).some(m => S.stands.has(m) || own.has(m)));; S.here = new Set(here);      // every ordinary thing the crew has now. here: what comes out of the parcel later was in no shop's reach
+        Object.assign(S, { P, R, sold: opt.sold || (/^1\.[01]$/.test(P.tool || '1.0') ? 'back' : 'stay'), crew: people(S).map(w => Object.assign(w, { sign: veil(w.key) })), given: new Set(), homeless: [], now: new Map(), came: new Map(), told: new Map(), late: [], rest: [], home: new Set(), strays: new Map(), sailed: get(S.root, 'submarine'), own: new Map(), mine: new Map(), ours: new Map(), stands: new Set(P.steps.filter(s => s.o === 'stand').map(s => s.m)), spill: [], drawn: [], turned: [], waits: [], kin: new Map(), shut: new Set(), gone: new Set(), gave: new Map(), freed: new Set(), back0: 0, back1: 0 });
+        const own = new Set(P.steps.flatMap(s => s.crates || [])), here = things(S), had0 = S.fresh ? [] : here.filter(e => !isDlc(e) && !marksOf(e).some(m => S.stands.has(m) || own.has(m))); S.here = new Set(here);      // every ordinary thing the crew has now. here: what comes out of the parcel later was in no shop's reach
         if (!S.fresh && !S.old) {
-            const both = new Set(theirs.flatMap(marksOf).filter(m => !isOwn(m))); R.older = decks(S).some(D => [...both].some(m => D.tag.has(m)));      // one thing in two places: one of the two files is older than the other. No reason to refuse it, the game can do that by itself in rare cases (MultiPlayerCampaign.SavePlayers)
+            const both = new Set(theirs.flatMap(marksOf).filter(m => !isOwn(m))); R.older = (!dlcOn(S) && theirs.some(isDlc)) || decks(S).some(D => [...both].some(m => D.tag.has(m)));      // somebody still has a DLC thing, or one thing is in two places: one of the two files may be older than the other. No reason to refuse it, the game can do that by itself in rare cases (MultiPlayerCampaign.SavePlayers)
             R.wires = Object.keys(P.ends || {}).filter(m => P.ends[m] > 0 && !where(S, m)).length;      // left hanging where a DLC part was, and taken away since
         }
         const had = new Set(els(S.camp).map(x => low(x.n))), astray = new Map(); if (!S.fresh) { for (const n of S.subs.keys()) { astray.set(n, danglers(shipOf(S, n))); } }
-        if (!S.fresh) { renamed(S, P); }
-        for (let i = P.steps.length - 1; i >= 0; i--) { const s = P.steps[i]; BACK[s.o](S, s, R, P, astray); }
-        if (!S.fresh) { for (const s of S.drawn) { drawn(S, s, R); } crateBack(S, R); late(S, R); caged(S, P, R); }
+        S.looped = !S.fresh && P.loops !== undefined && loopsOf(S) > P.loops; if (!S.fresh) { renamed(S, P); strangers(S, P); if (P.v < 3) { recall(P); } }
+        const diary = toDiary(S, P), sailed = S.fresh ? [] : centered(S, P); for (const m of sailed) { shift(m, -1); } const hired = P.v > 3 && !S.fresh && P.steps.find(s => s.o === 'loan' && s.bought); if (hired) { S.back0 = giveBack(S, hired); }
+        for (let i = P.steps.length - 1; i >= 0; i--) { const s = P.steps[i]; if (!S.looped || !before(s, R)) { BACK[s.o](S, s, R, P, astray); } }
+        if (!S.fresh) { for (const s of S.drawn) { drawn(S, s, R); } apart(S); crateBack(S, R); late(S, R); caged(S, P, R); }
         for (const [where0, at0, l, m0] of P.parts) { const m = m0 || (MARK.test(at0) && at0), D = where0 && deckAt(S, where0), f = m ? where(S, m) : null, e = f ? f.e : !m && D ? D.spot(at0) : null; if (e && !isDlc(e)) { for (const r of l) { const x = one(r.x); if (!els(e, x.n).length) { put(e, r, x); } } } }
-        for (const [k, n, v] of P.extra) { if (k === 'a') { if (!has(S.camp, n)) { setRaw(S.camp, n, v); } } else if (!had.has(low(n))) { add(S.camp, one(v)); } }
+        for (const [k, n, v] of P.extra) { if (k === 'a') { if (!has(S.camp, n) && !(S.looped && ROUND.has(low(n)))) { setRaw(S.camp, n, v); } } else if (!had.has(low(n))) { add(S.camp, one(v)); } }
         if (!S.fresh) {
-            const em = child(S.camp, 'eventmanager'), q = em && get(em, 'QueuedEventsForNextRound'); if (q) { const l = q.split(',').filter(x => !IS.gone.has(low(x.trim()))); if (l.join() !== q) { set(em, 'QueuedEventsForNextRound', l.join(',')); } }
+            if (S.looped) { forget(S); for (const s of P.steps) { if (s.o === 'attr' && low(s.n) === 'originaltype') { reborn(find(S, s.p), R); } } } for (const m of sailed) { shift(m, 1); } const em = child(S.camp, 'eventmanager'), q = em && get(em, 'QueuedEventsForNextRound'); if (q) { const l = q.split(',').filter(x => !IS.gone.has(low(x.trim()))); if (l.join() !== q) { set(em, 'QueuedEventsForNextRound', l.join(',')); } }
             for (const l of els(S.map, 'location')) { for (const m of els(l, 'missions')) { for (const x of els(m, 'mission')) { if (IS.gonemission.has(low(get(x, 'prefabid')))) { pull(m, x); R.dropped.push(get(x, 'prefabid')); } } } }      // picked up without the DLC, empty shells with it
             const here = base(S, 'loc:' + get(S.map, 'currentlocation')); if (here && has(S.root, 'locationtype')) { set(S.root, 'locationtype', get(here, 'type')); }      // the list of backups shows it
             if (here && IS.place.has(low(get(here, 'type'))) && !els(here, 'store').length) { add(here, one('<store />')); }      // a DLC place they have come to only since: shops, see mapOff
         }
         for (const D of decks(S)) { for (const x of D.items()) { unmark(x); } } for (const x of inPockets(S)) { unmark(x); }
         if (S.fresh) { let pocket = null; for (const [n, no, i, t] of P.old || []) { const x = n === null ? (pocket = pocket || inPockets(S))[i] : deckAt(S, [n, no]).items()[i]; if (x) { setRaw(x, 'Tags', t.v, t.i, t.q); } } }
-        R.state = state(S); R.checks = selfCheck(S, astray); if (!S.fresh) { const now = new Set(things(S)); for (const e of had0) { if (!now.has(e) && !S.gone.has(e)) { R.checks.push('lost: ' + id(e)); } } }      // whatever a mod has changed: if anything of theirs were missing now, there is no download
+        if (!S.fresh) { await writeDiary(S, diary); } R.state = state(S); R.checks = selfCheck(S, astray); if (!S.fresh) { const now = new Set(things(S)); for (const e of had0) { if (!now.has(e) && !S.gone.has(e)) { R.checks.push('lost: ' + id(e)); } } }      // whatever a mod has changed: if anything of theirs were missing now, there is no download
         const out = await close(S); return Object.assign(out, { report: R, parcel: P });
     }
 
+    // What 1.0 and 1.1 have not noted, although the rest of their parcel shows it: which worn arm a weapon in somebody's hand belongs to (a), what kind of place a mission was given out at (y), and that a monster sat in a cage of the DLC (c)
+    function recall(P) {
+        const arms = P.steps.filter(s => s.o === 'stand' && s.who && T.always[s.t]).map(s => ({ s, e: one(s.v) })), kinds = new Map(P.steps.filter(s => s.o === 'data' || s.o === 'place').map(s => [s.p[0], s.y || get(one(s.v), 'type')])); let cages = null;
+        const caught = no => { cages = cages || new Set(P.steps.flatMap(s => s.o === 'park' ? s.g.map(r => one(r.x)) : s.o === 'loan' || s.o === 'sub' ? scopes(parse(s.x).root).flatMap(r => els(r, 'Item')) : []).filter(e => isDlc(e) && !T.stand[id(e)]).flatMap(seats)); return cages.has(no); };
+        for (const s of P.steps) {
+            if (s.d === 'mission' && !s.y) { s.y = kinds.get(s.p[0]); } if (s.d === 'creature' && !s.c) { const x = one(s.x), no = get(x, 'controllerid'); if (no && no !== '0' && !child(x, 'petbehavior') && caught(no)) { s.c = no; } }
+            if (s.o === 'npark' && !s.h && !s.a) { const x = one(s.x), l = arms.filter(q => q.s.who.k === s.who.k), a = armOf(l.map(q => q.e), x); if (a) { s.a = { m: l.find(q => q.e === a).s.m, i: get(a, 'i'), s: num(get(x, 'ProstheticSwappableIndex')) }; } }
+        }
+    }
+    // A submarine that was not there when the DLC went off and has labels of its own: a copy of the crew's, or one out of somebody else's switched-off campaign. They are not ours, except on what the crew has carried there
+    function strangers(S, P) {
+        const home = new Set([...(P.mid || []).map(x => x[0]), ...P.parts.map(x => x[0] && x[0][0]), ...P.steps.flatMap(s => [s.sc && s.sc[0], s.o === 'loan' && s.to])]), all = decks(S), pockets = new Set(S.crew.flatMap(w => [...labels(w)]));
+        for (const D of all.filter(q => !home.has(q.sub))) { const fixed = D.ship.decks.flatMap(q => q.items()).filter(e => !canPick(e)), copy = fixed.filter(e => marksOf(e).some(isOwn)).length * 2 > fixed.length;      // copy: of a borrowed submarine, theirs or somebody else's. They have paid for this one
+            for (const e of D.items()) { const l = marksOf(e).filter(m => !isOwn(m)); if ((copy && l.length < marksOf(e).length) || l.length && (!canPick(e) || l.some(m => pockets.has(m) || all.some(q => home.has(q.sub) && q.tag.has(m))))) { D.forget(e); unmark(e); D.note(e); } } }
+    }
     // somebody has given a submarine another name with an editor: the labels on its built-in parts show which one it was
     function renamed(S, P) {
         for (const n of new Set(P.steps.flatMap(s => [s.sc && s.sc[0], s.o === 'loan' && s.to]).filter(x => x && !S.subs.has(x)))) {
             const mine = new Set(P.steps.filter(s => s.sc && s.sc[0] === n && s.m).map(s => s.m)), lent = P.steps.some(s => s.o === 'loan' && s.bought && s.to === n);
             const best = [...S.subs.keys()].map(k => [k, shipOf(S, k).decks.flatMap(D => D.items()).filter(e => !canPick(e) && marksOf(e).some(m => mine.has(m) || (lent && isOwn(m)))).length]).sort((a, b) => b[1] - a[1])[0]; if (!best || !best[1]) { continue; }
-            for (const s of P.steps) { if (s.sc && s.sc[0] === n) { s.sc[0] = best[0]; } if (s.o === 'loan' && s.to === n) { s.to = best[0]; } if (s.o === 'attr' && s.p[0] === 'sub:' + n) { s.p[0] = 'sub:' + best[0]; } } for (const x of P.parts) { if (x[0] && x[0][0] === n) { x[0][0] = best[0]; } }
+            for (const s of P.steps) { if (s.sc && s.sc[0] === n) { s.sc[0] = best[0]; } if (s.o === 'loan' && s.to === n) { s.to = best[0]; } if (s.o === 'attr' && s.p[0] === 'sub:' + n) { s.p[0] = 'sub:' + best[0]; } } for (const x of P.parts) { if (x[0] && x[0][0] === n) { x[0][0] = best[0]; } } for (const x of P.mid || []) { if (x[0] === n) { x[0] = best[0]; } }
         }
     }
 
@@ -882,8 +1024,10 @@
     function labels(w) { if (!w.tags) { w.tags = new Set(); const go = v => { for (const e of els(v, 'Item')) { for (const m of marksOf(e)) { w.tags.add(m); } els(e, 'inventory').forEach(go); } }; els(w.box, 'inventory').forEach(go); } return w.tags; }
     function where(S, m) { if (!m) { return null; } for (const D of decks(S)) { const e = D.tag.get(m); if (e) { return { e, D }; } } return pocketed(S, e => marksOf(e).includes(m), m); }
     function locate(S, e) { for (const D of decks(S)) { if (D.by.get(get(e, 'ID')) === e) { return { e, D }; } } return pocketed(S, x => x === e); }
+    // a mod has put our label on a thing of its own as well: the one of the right kind is the stand-in
+    function twinOf(S, m, kind) { const same = e => marksOf(e).includes(m) && sameKind(kind, id(e)); for (const D of decks(S)) { const e = D.items().find(same); if (e) { return { e, D }; } } return pocketed(S, same); }
     const again = (S, m) => where(S, m) || (S.came.has(m) ? locate(S, S.came.get(m)) : null);      // or, if its stand-in was gone, the DLC thing that has come back without it
-    function target(S, s) { const f = where(S, s.m); if (f || !s.at || !s.sc) { return f; } const D = deckAt(S, s.sc), e = D && D.spot(s.at); return e ? { e, D } : null; }
+    function target(S, s) { const f = where(S, s.m); if (f || !s.at || !s.sc) { return f; } const D = deckAt(S, s.sc), e = D && (s.z ? els(D.el, 'WayPoint').filter(x => spot(x) === s.at)[s.z] : D.spot(s.at)); return e ? { e, D } : null; }
     // who.k and who.f: the short checksum (veil) of a player's key and face, older parcels have the text itself. Should two players have the same one, the face tells them apart
     const person = (S, who) => (l => l.find(w => same1(w, who)) || l[0])(S.crew.filter(w => S.P.v < 2 ? w.old === who.k : w.key === who.k || w.sign === who.k)) || S.crew.find(w => !w.bot && w.as && w.as === who.k) || null;      // a player may have taken over somebody from the hired crew
     // conditions, orders and a job belong to one character, not to the player's next one
@@ -894,7 +1038,7 @@
     const DEVICE = ['Fabricator', 'Deconstructor', 'OxygenGenerator'];      // the shipyard puts any of these where another one was (swapdevice)
     function mount(S, sc, xy, kind) { const D = deckAt(S, sc), kinds = DEVICE.includes(kind) ? DEVICE : [kind], near = D && kind ? D.items().filter(e => kinds.some(k => els(e, k).length) || /hardpoint$/.test(id(e))).map(e => [Math.hypot(mid(e)[0] - xy[0], mid(e)[1] - xy[1]), e]).sort((a, b) => a[0] - b[0])[0] : null; return near && near[0] < 260 ? near[1] : null; }
     const offer = (e, l) => { const old = words(e, 'availableswaps'); set(e, 'availableswaps', old.concat(l.filter((x, i) => !old.includes(x) && l.indexOf(x) === i)).join(',')); };      // to be fitted there for free
-    function elsewhere(S, s, l) { const r = /\|(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(s.at || ''); regain(S, r && mount(S, s.sc, [+r[1] + r[3] / 2, r[2] - r[4] / 2], s.k || (S.P.v < 2 ? 'Turret' : null)), l); }
+    function elsewhere(S, s, l) { if (S.P.steps.some(x => x.o === 'loan' && x.bought && x.to === s.sc[0])) { return; } const r = /\|(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(s.at || ''); regain(S, r && mount(S, s.sc, [+r[1] + r[3] / 2, r[2] - r[4] / 2], s.k || (S.P.v < 2 ? 'Turret' : null)), l); }
     // g: the mount, null if there is none. Each gun is named once per mount, also if it was in stock there and ordered as well
     function regain(S, g, l) { const told = (g && S.told.get(g)) || new Set(); if (g) { offer(g, l); S.told.set(g, told); } for (const x of l) { if (!told.has(x)) { told.add(x); S.R.lost.push({ id: x, how: g ? 'shipyard' : 'part' }); } } }
     const peer = (e, c, s) => { const r = c ? null : (T.rows || {})[id(e)], k = i => { let j = 0; while (j < r.length && i >= r[j]) { i -= r[j++]; } return j; }; return i => !r || k(i) === k(s); };      // battery or flashlight slots, those for toolboxes: is slot i of the same kind as s?
@@ -904,7 +1048,7 @@
     const nameKey = (sc, n) => sc.join('/') + '/' + n;
     // May this wire be plugged in again? Yes if as many of its ends are plugged in as when the DLC was switched off, and it is not in a box. The crew may have used it for something else.
     // e: older parcels have that number in the step, one if it is missing
-    function hangs(S, D, w, e) { const n = D.wired(w) ? D.ends.get(get(w, 'ID')).length : 0; return !D.in(w) && n < 2 && (S.P.v < 2 ? n === (e === undefined ? 1 : e) : n - (S.ours.get(w) || 0) === S.P.ends[marksOf(w).find(x => !isOwn(x))]); }
+    function hangs(S, D, w, e) { const n = D.wired(w) ? D.ends.get(get(w, 'ID')).length : 0; return !D.in(w) && n < 2 && (S.P.v < 2 ? n === (e === undefined ? 1 : e) : n - (S.ours.get(w) || 0) === (S.P.ends[marksOf(w).find(x => !isOwn(x))] || 0)); }
     const plugIn = (S, D, c, l, w) => { D.plug(c, l, get(w, 'ID')); S.ours.set(w, (S.ours.get(w) || 0) + 1); };
     const socket = (e, d, n) => els(e, 'ConnectionPanel').flatMap(k => els(k, d)).find(k => get(k, 'name') === n);
 
@@ -914,13 +1058,14 @@
         packs(S, s, R, P) {
             if (raw(S.root, 'selectedcontentpackagenames') === s.w) { setRaw(S.root, 'selectedcontentpackagenames', s.v); return; }
             // behind whatever still stands there of what it stood behind
-            const l = packs(S), old = splitPacks(dec(s.v)); if (!l.some(isPack)) { for (const [i, p] of Array.isArray(P.pack[0]) ? P.pack : [P.pack]) { let k = -1; for (let j = i - 1; j >= 0 && k < 0; j--) { k = l.indexOf(old[j]); } l.splice(k < 0 ? Math.min(i, l.length) : k + 1, 0, p); } set(S.root, 'selectedcontentpackagenames', l.join('|')); }
+            const l = packs(S), old = splitPacks(dec(s.v)); if (!l.some(isPack)) { for (const [i, p] of Array.isArray(P.pack[0]) ? P.pack : [P.pack]) { let k = -1; for (let j = i - 1; j >= 0 && k < 0; j--) { k = l.indexOf(old[j]); } l.splice(!old.some((x, j) => j > i && !isPack(x) && l.includes(x)) ? l.length : k < 0 ? Math.min(i, l.length) : k + 1, 0, p); } set(S.root, 'selectedcontentpackagenames', l.join('|')); }
         },
         attr(S, s) { undo(S, s); }, names(S, s) { undo(S, s); }, el(S, s) { undo(S, s); },
         place(S, s, R) { placeBack(S, s, R); }, data(S, s, R) { dataBack(S, s, R); },
         // people
         pel(S, s, R) {
             const w = person(S, s.who), x = one(s.x), none = () => { R.lost.push({ id: get(x, 'identifier') || get(x, 'id'), how: 'person', who: nameOf(w, s.who) }); }; if (!same1(w, s.who)) { none(); return; }
+            if (s.z && !S.fresh && w.info) { const z = life(w.info); if (z[0] < s.z[0] || z[1] < s.z[1] - 0.01) { none(); return; } }      // they have died since, and the condition with their old body
             let b = child(w.box, s.c[0]); if (b && s.c[1] !== null) { b = els(b, 'LimbHealth').find(q => get(q, 'i') === s.c[1]); } if (!b) { none(); return; } if (!S.fresh && els(b, x.n).some(y => twin[s.d](y, x))) { return; }
             if (s.d === 'order' && !S.fresh) {      // it has to be about the same part, whatever number that has now, and nobody has given it again
                 if (els(b, 'order').some(y => low(get(y, 'id')) === low(get(x, 'id')) && get(y, 'option') === get(x, 'option'))) { return; }
@@ -948,12 +1093,14 @@
         },
         swaps(S, s) { const f = target(S, s), e = f && f.e; if (!e) { elsewhere(S, s, s.g); return; } const now = raw(e, s.n); if (now === undefined ? s.w === null : now === s.w) { setRaw(e, s.n, s.v, s.i, s.q); return; } offer(e, s.g); },
         stand(S, s, R) {
-            let f = where(S, s.m); const was = get(one(s.v), 'ID'); if (f && !S.fresh && id(f.e) !== id(one(s.w)) && (!f.D || portable(f.e) || sellable(one(s.v), T.stand[s.t] || {}))) { f = null; }      // the label is on something else. Only what is fixed may have another name by now: the game itself makes a loose vent out of a vent
-            if (!f && !S.fresh && !S.old && S.sold === 'stay') { f = another(S, s, R); if (f) { s = Object.assign({}, s, { w: f.w }); } }
+            let f = where(S, s.m); const was = get(one(s.v), 'ID'); if (f && !S.fresh && !sameKind(id(one(s.w)), id(f.e)) && (!f.D || portable(f.e) || sellable(one(s.v), T.stand[s.t] || {}))) { f = twinOf(S, s.m, id(one(s.w))); }      // the label is on something else. Only what is fixed may have another name by now: the game itself makes a loose vent out of a vent
+            if (!f && !S.fresh && !S.old) { f = blinded(S, s); if (f) { S.gone.add(f.e); s = Object.assign({}, s, { w: xml(f.e), other: true }); } }
+            if (!f && !S.fresh && !S.old && borrowed(S, one(s.v))) { return; }      // has left already (giveBack), or is used up: it was never theirs, so none of theirs takes its place and the report has nothing to name
+            if (!f && !S.fresh && !S.old && S.sold === 'stay') { f = another(S, s, R); if (f) { s = Object.assign({}, s, { w: f.w, other: true }); } }
             if (f) {
                 if (f.D && !S.fresh) { spill(S, f.e, s, f.D); }
                 const [n, more] = unstand(S, f.e, s, f.D || null); if (f.D) { f.D.swap(f.e, n); for (const x of more) { f.D.add(x); } } else { f.inv.k[f.inv.k.indexOf(f.e)] = n; f.who.tags = null; }
-                if (s.sc) { S.now.set(nameKey(s.sc, was), n); }
+                S.turned.push(n); if (s.sc) { S.now.set(nameKey(s.sc, was), n); }
                 if (s.pins && !S.fresh && f.D) { for (const q of s.pins) { const w = where(S, q.m), c = socket(n, q.d, q.n); if (w && w.D === f.D && c && hangs(S, f.D, w.e, q.e)) { plugIn(S, f.D, c, one(q.x), w.e); } } }      // sockets the stand-in did not have
                 R.stands++; return;
             }
@@ -974,20 +1121,21 @@
                 const h = s.h && where(S, s.h.m).e; s.g.map((r, i) => [r, list[i]]).reverse().forEach(([r, x]) => D0.put(r, x)); if (h) { D0.lay(h, s.h.c, s.h.s, list[0], s.h.p); }
                 for (const b of back) { setRaw(target(S, Object.assign({ sc: s.sc }, b)).e, b.n || 'linkedto', b.v, b.i, b.q); } if (IS.item.has(s.t)) { R.back++; } return;      // a wire that went along doesn't count
             }
-            const known = () => s.g.forEach((r, i) => S.now.set(nameKey(s.sc, r.id), list[i])), key = JSON.stringify([s.sc, s.h && [s.h.m, s.h.c, s.h.s]]), lost = () => { known(); if (s.h && along(S, s.h, list, s.h.s, R)) { return; } if (s.h && S.gave.has(s.h.m)) { loose(S, nest(list), s.h.m, key); } else { S.homeless.push({ l: list, key }); } }; let f = null, slot = -1;
+            const known = () => s.g.forEach((r, i) => S.now.set(nameKey(s.sc, r.id), list[i])), key = JSON.stringify([s.sc, s.h && [s.h.m, s.h.c, s.h.s]]), lost = () => { known(); if (borrowed(S, list[0])) { return; } if (s.h && along(S, s.h, list, s.h.s, R)) { return; } if (s.h && S.gave.has(s.h.m)) { loose(S, nest(list), s.h.m, key); } else { S.homeless.push({ l: list, key }); } }; let f = null, slot = -1;
             if (s.h) {
                 f = where(S, s.h.m); if (!f && D0) { const e = D0.spot(s.h.at); if (e && !portable(e) && !marksOf(e).length) { f = { e, D: D0 }; } }      // a built-in container that has lost its label
                 if (!f) { lost(); return; } if (!f.D) { known(); nestedIn(S, f, s, list, key, R); return; }
                 const b = boxes(f.e)[s.h.c]; slot = b ? room(slots(b), s.h.s, pileOf(S, key), peer(f.e, s.h.c, s.h.s)) : -1; if (slot < 0) { lost(); return; }
             }
             const D = f ? f.D : D0; if (!D) { lost(); return; } const map = new Map(), wires = new Map(), numbers = D.ship.numbers();
-            for (const [k, v] of Object.entries(s.ext)) { const w = MARK.test(v) ? where(S, v) : D.spot(v) && { e: D.spot(v), D }; if (!w || !w.D || w.D.ship !== D.ship) { continue; } if (els(w.e, 'Wire').length && w.D === D) { wires.set(k, w.e); } if (!els(w.e, 'Wire').length || hangs(S, w.D, w.e, s.e && s.e[k])) { map.set(k, get(w.e, 'ID')); } }      // a wire that has been used for something else meanwhile stays there
+            for (const [k, v] of Object.entries(s.ext)) { const w = MARK.test(v) ? where(S, v) : D.spot(v) && { e: D.spot(v), D }; if (!w || !w.D || w.D.ship !== D.ship) { continue; } if (els(w.e, 'Wire').length && w.D === D) { wires.set(k, w.e); } if (!els(w.e, 'Wire').length || (w.D === D && hangs(S, D, w.e, s.e && s.e[k]))) { map.set(k, get(w.e, 'ID')); } }      // a wire that has been used for something else meanwhile stays there
             known(); s.g.forEach(r => map.set(r.id, numbers.free(r.id)));
             for (const x of list) {
                 plain(x); for (const c of els(x, 'ConnectionPanel').flatMap(p => els(p))) { for (const l of els(c, 'link')) { const w = wires.get(get(l, 'w')); if (w) { pull(c, l); if (map.has(get(l, 'w'))) { (x.todo = x.todo || []).push([c, l, w]); } } } }
                 eachRef(x, y => map.has(y) ? map.get(y) : null); set(x, 'ID', map.get(get(x, 'ID')));
             }
             for (const x of list.slice().reverse()) { D.add(x); } for (const x of list) { for (const [c, l, w] of x.todo || []) { plugIn(S, D, c, l, w); } delete x.todo; }
+            for (const b of s.dw || []) { const t = target(S, Object.assign({ sc: s.sc }, b)), p = t && t.D === D && child(t.e, 'ConnectionPanel'), n = map.get(s.g[0].id); if (p && !words(p, 'disconnectedwires').includes(n)) { set(p, 'disconnectedwires', words(p, 'disconnectedwires').concat(n).join(',')); } }      // its other end hung there loose (ConnectionPanel.DisconnectedWires)
             if (s.h) { D.lay(f.e, s.h.c, slot, list[0], slot === s.h.s ? s.h.p : undefined); pileOf(S, key).add(get(list[0], 'ID')); }
             for (const b of back) {      // whatever pointed at it points at it again
                 const t = target(S, Object.assign({ sc: s.sc }, b)), n = b.n || 'linkedto'; if (!t || !t.D || t.D.ship !== D.ship) { continue; } const old = dec(b.v).split(',').map(y => y.trim()), l = words(t.e, n), more = s.g.filter(r => old.includes(r.id)).map(r => map.get(r.id)).filter(y => !l.includes(y));
@@ -1015,20 +1163,26 @@
                 if (S.fresh) { const ours = new Set([...s.l.map(r => r.m), ...s.crates]); for (const D of small.decks) { for (const e of D.items().filter(x => marksOf(x).some(m => ours.has(m)))) { if (D.by.get(get(e, 'ID')) === e) { for (const x of D.inside(e)) { D.pull(x); } } } } }
             }
             if (get(S.root, 'submarine') === s.to && !S.fresh) { for (const w of S.crew) { for (const x of els(w.box, 'orders')) { for (const o of els(x, 'order')) { if (aim(S, o)) { pull(x, o); } } } } }      // orders about a part of the borrowed one mean nothing on their own
+            if (s.bought && get(S.root, 'submarine') === s.to && !S.fresh) { let n = 0; for (const a of PAID) { if (low(get(S.camp, a)) === 'true') { set(S.camp, a, 'false'); n++; } } if (n) { R.lost.push({ id: 'paid repairs', how: 'borrowed' }); } } if (S.back0) { info.returned = S.back0; }      // for the borrowed one, which leaves
             const leave = () => { if (!s.bought) { return; } if (small) { for (const D of small.decks) { for (const e of D.items()) { const l = marksOf(e); if (!l.length || l.some(isOwn)) { S.gone.add(e); } } } } dropSub(S, s.to); const e = own && els(own, 'sub').find(x => get(x, 'name') === s.to); if (e) { pull(own, e); } };
             S.subs.set(name, big); S.files.splice(Math.min(Math.max(s.f, 0), S.files.length), 0, { name: name + '.sub', data: new Uint8Array(0) });
-            if (!S.fresh) { const ship = shipOf(S, name); for (const D of ship.decks) { for (const e of D.items()) { S.shut.add(e); } } astray.set(name, danglers(ship)); homeward(S, P, s, ship, small, info); const n = (s.fit || 0) - fitted(small ? small.decks : []); if (n > 0) { info.stripped = n; } } leave();
+            if (!S.fresh) { const ship = shipOf(S, name); for (const D of ship.decks) { for (const e of D.items()) { S.shut.add(e); } } astray.set(name, danglers(ship)); homeward(S, P, s, ship, small, info); const n = (s.fit || 0) - fitted(small ? small.decks : []) - S.back1; if (n > 0) { info.stripped = n; } } leave();
             if (own && s.e) { const e = put(own, s.e); if (name !== s.from) { set(e, 'name', name); } } if (get(S.root, 'submarine') === s.to) { if (name === s.from) { setRaw(S.root, 'submarine', s.a); } else { set(S.root, 'submarine', name); } }
             info.current = get(S.root, 'submarine') === name; S.home.add(name); R.subs.push(info);
         },
     };
     // The shop sells by kind: which one of several equal things goes is up to the game, not to the player (CargoManager.SellItems takes the first of that kind). So if a stand-in is gone but the crew has another
     // one of its kind that the shop could have taken just as well, that one turns back into the DLC thing. The number of things is right either way: nobody gains and nobody loses. The report names it (traded)
+    // Takes somebody a gun out at a shipyard, the game puts a blank periscope in place of the one it is wired to, without our label (SwappableItem.ConnectedItemsToSwap, Submarine.SaveToXElement). It leaves the DLC's gunnery station alone, so that one takes its place again
+    const isStation = t => (T.stand[t] || {}).to === 'periscope';
+    function blinded(S, s) {
+        const D = isStation(s.t) && s.sc && deckAt(S, s.sc); if (!D) { return null; } const c = mid(one(s.w)), l = D.items().filter(e => /periscope$/.test(id(e)) && !canPick(e) && !marksOf(e).length).map(e => [Math.hypot(mid(e)[0] - c[0], mid(e)[1] - c[1]), e]).sort((a, b) => a[0] - b[0])[0]; return l && l[0] < 60 ? { e: l[1], D } : null;
+    }
     const HANDY = e => (get(e, 'i') || '').split(',').every(i => i !== '' && +i >= 5 && +i <= 17);      // hands, bag and pockets (Human.xml, Slots). The shop doesn't take what somebody wears
     function another(S, s, R) {
         const n = one(s.w), kind = id(n), lent = S.P.steps.some(x => x.o === 'loan' && x.bought), same = e => id(e) === kind && !S.shut.has(e) && S.here.has(e) && !marksOf(e).some(m => S.stands.has(m) || (lent && isOwn(m)));      // lent: only what came with a file is not theirs
         if (!sellable(one(s.v), T.stand[s.t] || {})) { return null; } let f = null;
-        for (const D of new Set([inUse(S), s.sc && shipOf(S, s.sc[0])].filter(x => x).flatMap(x => x.decks))) { const e = f ? null : D.items().find(x => same(x) && !D.stuck(x)); if (e) { f = { e, D }; } }
+        for (const D of new Set([inUse(S), shipOf(S, S.sailed), s.sc && shipOf(S, s.sc[0])].filter(x => x).flatMap(x => x.decks))) { const e = f ? null : D.items().find(x => same(x) && !D.stuck(x)); if (e) { f = { e, D }; } }
         for (const w of S.crew) { if (f || w.bot || w.key[0] !== 'p') { continue; } for (const v of els(w.box, 'inventory')) { for (const k of els(v, 'Item')) { if (f || !HANDY(k)) { continue; } f = same(k) ? { e: k, inv: v, who: w } : els(k, 'inventory').map(x => seek(x, same)).find(x => x) || null; if (f) { f.who = w; } } } }
         if (!f) { return null; }
         // compared with itself (w), so nothing of it counts but its place, its wear and what is in it. The DLC thing keeps its own quality
@@ -1036,9 +1190,25 @@
         R.traded.push({ id: s.t, as: kind }); f.w = xml(w); return f;
     }
     // is an ordinary thing still where the switch has put it, in its crate (s) or, if it doesn't fit into one, beside it?
-    function untouched(S, s, m) { const a = where(S, m); if (!a || !a.D) { return false; } const h = a.D.in(a.e); return h ? marksOf(h.e).some(x => s.crates.includes(x)) : a.D === deckAt(S, s.sc) && besideCrate(a.D, a.e); }
+    function untouched(S, s, m) { const a = where(S, m); if (!a || !a.D) { return false; } const h = a.D.in(a.e); return h ? marksOf(h.e).some(x => s.crates.includes(x)) : a.D === deckAt(S, s.sc) && besideCrate(a.D, a.e, S.P.v < 3); }      // before 1.2 whole stacks went into one slot of a crate, and the game has thrown out what was too much
     function freeName(S, n) { let r = n; for (let i = 2; S.subs.has(r) || fileOf(S, r) >= 0; i++) { r = n + ' ' + i; } return r; }
 
+    // What came with a submarine from a file leaves with it, also out of pockets, bags and the crew's other submarines. Otherwise every switch would give them what was in the file. What they have put into such a thing themselves stays theirs. What is wired up with something of theirs on another submarine by now stays there.
+    // Up to 1.2 the crew kept what they had with them, and a save from there still does. Returns how many things that were
+    const lent = e => marksOf(e).some(isOwn), borrowed = (S, e) => lent(e) && S.P.steps.some(x => x.o === 'loan' && x.bought);
+    function giveBack(S, s) {
+        const small = shipOf(S, s.to), kept = [], to = inUse(S), root = to.decks[0]; let n = 0;
+        const comb = v => { for (const k of els(v, 'Item')) { if (lent(k)) { pull(v, k); leave(k); } else { els(k, 'inventory').forEach(comb); } } };
+        const leave = e => { S.gone.add(e); n++; if (loosens(e)) { S.back1++; } for (const v of els(e, 'inventory')) { for (const k of els(v, 'Item')) { if (lent(k) || (!marksOf(k).length && built(e, k))) { leave(k); } else { pull(v, k); els(k, 'inventory').forEach(comb); kept.push(k); } } } };
+        for (const w of S.crew) { els(w.box, 'inventory').forEach(comb); w.tags = null; }
+        for (const k of kept) { for (const x of flat(k, to.numbers())) { moveTo(x, crateAt(root.el)); root.add(x); } S.freed.add(k); S.spill.push([root, [get(k, 'ID')]]); }      // on the borrowed one they go home with everything else (homeward)
+        for (const D of decks(S)) {
+            if (small && D.ship === small) { continue; } const go = new Set(D.items().filter(lent)), on = D.items().flatMap(e => plugs(e).map(l => [e, D.by.get(get(l, 'w'))]).filter(x => x[1])); for (let n0 = -1; n0 !== go.size;) { n0 = go.size; for (const [e, w] of on) { if (go.has(e) !== go.has(w)) { go.delete(e); go.delete(w); } } }
+            for (const e of go) { for (const x of D.inside(e)) { if (!marksOf(x).length && D.in(x) && go.has(D.in(x).e) && built(D.in(x).e, x)) { go.add(x); } } } if (!go.size) { continue; }
+            for (const e of D.items()) { const h = !go.has(e) && D.in(e); if (h && go.has(h.e)) { D.take(e); moveTo(e, crateAt(D.el)); S.spill.push([D, [get(e, 'ID')]]); } }
+            const no = new Set([...go].map(e => get(e, 'ID'))); for (const e of go) { D.take(e); D.pull(e); S.gone.add(e); n++; if (loosens(e)) { S.back1++; } } for (const e of els(D.el)) { if (e.n !== 'LinkedSubmarine' && pointers(e).some(p => no.has(p[1]))) { D.forget(e); eachRef(e, y => no.has(y) ? null : y); D.note(e); } }
+        } return n;
+    }
     // Everything of the crew leaves the borrowed submarine and goes home. ship: their own one as it was parked. small: the borrowed one, missing if somebody has taken it out of the save
     function homeward(S, P, s, ship, small, info) {
         const numbers = ship.numbers(), nth = (no, i) => no + '/' + i, left = new Set((s.r || []).map(r => nth(r.no, r.id))), first = new Map(s.l.map(r => [r.m, r])), recs = new Map([...s.l, ...(s.w || [])].map(r => [r.m, r])), was = new Map(), away = new Set(), given = new Set();      // nth: a submarine that has never been played may use a number twice, once in itself and once in its shuttle
@@ -1047,25 +1217,28 @@
         for (const r of s.l) { const e = was.get(r.m), D = ship.decks[r.no]; if (!e || (!small && !where(S, r.m))) { continue; } D.take(e); for (const x of D.inside(e, k => !left.has(nth(r.no, get(k, 'ID'))))) { away.add(nth(r.no, get(x, 'ID'))); D.pull(x); } }
         const there = P.steps.filter(x => (x.o === 'moved' || x.o === 'over') && x.sc[0] === s.to), late = new Set(there.flatMap(x => x.l.map(r => r.m))), made = new Set(s.crates.concat(...there.map(x => x.crates))), piles = new Map(), root = ship.decks[0], cargo = crateAt(root.el);
         for (const A of small ? small.decks : []) {
-            const crate = e => marksOf(e).some(m => made.has(m)), ours = e => marksOf(e).some(m => recs.has(m) || late.has(m)), theirs = e => { if (marksOf(e).length) { return marksOf(e).some(isOwn); } const h = A.in(e); return !!h && (T.always[id(h.e)] || []).includes(id(e)) && theirs(h.e); };      // or what the game itself puts into every such thing
+            if (s.bought && P.v > 3) { for (const e of A.items()) { const h = lent(e) && A.in(e); if (h && !lent(h.e)) { A.take(e); info.returned = (info.returned || 0) + (marksOf(h.e).some(m => made.has(m)) ? 0 : 1); } } }      // out of what goes home, see giveBack
+            const crate = e => marksOf(e).some(m => made.has(m)), ours = e => marksOf(e).some(m => recs.has(m) || late.has(m)), theirs = e => { if (marksOf(e).length) { return marksOf(e).some(isOwn) && !marksOf(e).some(m => first.has(m) && S.stands.has(m)); } const h = A.in(e); return !!h && (T.always[id(h.e)] || []).includes(id(e)) && theirs(h.e); };      // or what the game itself puts into every such thing
             // Everything that is not part of the borrowed submarine leaves. If it stays with the crew, what they have fixed to it stays there too. all: it is known what it had with it, version 1.0 did not mark that.
             // With a label it is the crew's in any case, and what nobody can pick up is still where the switch has put it
             const goes = e => {
-                if (theirs(e) || crate(e)) { return false; } if (marksOf(e).some(m => first.has(m))) { return s.bought || !(attached(e) || A.wired(e) || A.up(e).some(keepsInside)); }
+                if (theirs(e) || crate(e)) { return false; } if (S.freed.has(e)) { return true; } if (marksOf(e).some(m => first.has(m))) { return s.bought || !(attached(e) || A.wired(e) || A.up(e).some(keepsInside)); }
                 if ((s.all && marksOf(e).length) || (ours(e) && (s.bought || !canPick(e)))) { return true; } return s.all ? (canPick(e) || !!A.in(e) || (fits(e) && !els(e, 'Door').length)) && !hidden(e) : !A.stuck(e);      // in a container or with the tag for a crate: a code mod may have a class of its own for things to carry
                
             };
             const leaves = new Map(A.items().map(e => [e, goes(e)])); if (s.all) { for (const [e, y] of leaves) { const o = !y && mountOf(e) && low(get(e, 'pendingswap')); if (o && o !== id(e) && !IS.item.has(o) && !/hardpoint$/.test(o)) { S.R.lost.push({ id: o, how: 'borrowed' }); } if (!y && !theirs(e) && !crate(e) && !A.up(e).some(h => leaves.get(h))) { S.R.lost.push({ id: id(e), how: 'borrowed' }); } } }      // a gun from the shipyard for example
+            const had = new Set(A.by.keys());
             for (const e of A.items().filter(x => leaves.get(x) && !A.up(x).some(h => leaves.get(h)))) {
                 const m = marksOf(e).find(x => first.has(x)), r = m && first.get(m), h = A.in(e), loose = A.wired(e), D = r && ship.decks[r.no];
                 const num = no => x => { const q = recs.get(marksOf(x).find(y => recs.has(y))); if (!q || q.no !== no || !away.has(nth(no, q.id)) || given.has(nth(no, q.id))) { return null; } given.add(nth(no, q.id)); return q.id; };
-                const pile = id(e) + '/' + (h ? h.s + '/' + get(h.e, 'ID') : get(e, 'ID')), box = D && r.h && D.by.get(r.h.id), b = box && boxes(box)[r.h.c], key = D && r.h && name3(r), slot = b ? room(slots(b), r.h.s, pileOf(S, key), peer(box, r.h.c, r.h.s)) : -1; info.moved++;
+                const pile = id(e) + '/' + (h ? h.c + '/' + h.s + '/' + get(h.e, 'ID') : get(e, 'ID')), box = D && r.h && D.by.get(r.h.id), b = box && boxes(box)[r.h.c], key = D && r.h && name3(r), slot = b ? room(slots(b), r.h.s, pileOf(S, key), peer(box, r.h.c, r.h.s)) : -1; info.moved++;
                 if (D && (!r.h || slot >= 0) && was.has(m)) {      // back in its container, or to where it lay
                     const o = was.get(m); carry(A, D, e, rect(r.h ? box : o), num(r.no)); if (r.h) { D.lay(box, r.h.c, slot, e); pileOf(S, key).add(get(e, 'ID')); } else { setRaw(e, 'rect', raw(o, 'rect')); }
                 } else { carry(A, root, e, cargo, num(-1)); if (late.has(marksOf(e).find(x => late.has(x)))) { S.strays.set(e, root); } else { (piles.get(pile) || piles.set(pile, []).get(pile)).push(e); } }
                 for (const x of els(e)) { if (low(get(x, 'Attached')) === 'true') { set(x, 'Attached', 'False'); } } if (loose) { for (const w of els(e, 'Wire')) { drop(w, 'nodes'); } }      // taken off the wall, unplugged
             }
             for (const e of A.items()) { if (crate(e)) { clear(A, e); } }
+            for (const p of A.items().flatMap(e => els(e, 'ConnectionPanel'))) { const l = words(p, 'disconnectedwires'), k = l.filter(y => !had.has(y.trim()) || A.by.has(y.trim())); if (k.length < l.length) { if (k.length) { set(p, 'disconnectedwires', k.join(',')); } else { drop(p, 'disconnectedwires'); } } }      // a wire that only hung loose there has gone home
         }
         info.crates = stow(root, [...piles.values()]).length;
         // links and wires as before, as far as the other end is there and free
@@ -1079,7 +1252,8 @@
     }
     const name3 = r => 'loan/' + r.no + '/' + r.h.id + '/' + r.h.c + '/' + r.h.s;
     // takes one of the switch's crates away if nothing is in it any more, also from a shelf
-    function clear(D, e) { if (boxes(e).every(b => slots(b).every(x => !x.length))) { D.take(e); D.pull(e); } }
+    const bare1 = e => boxes(e).every(b => slots(b).every(x => !x.length)) && els(e, 'inventory').every(v => !els(v, 'Item').length);
+    function clear(D, e) { if (bare1(e)) { D.take(e); D.pull(e); } }
 
     // from a pocket into a container that is on board now
     function boardIn(S, f, c, s, x, key, R) {
@@ -1108,18 +1282,35 @@
     }
     // Ordinary things whose DLC container is back by now. They go in again if nobody has touched them, or if the submarine they were on has left. What the crew has taken along to another submarine stays there
     function late(S, R) {
-        for (const r of S.rest) { const f = again(S, r.m), a = locate(S, r.e); if (a && a.D && !(f && layIn(S, a, f, r.c, r.s, ['rest', r.m, r.c, r.s].join('/')))) { moveTo(r.e, crateAt(a.D.ship.decks[0].el)); } }
+        for (const r of S.rest) { const f = again(S, r.m), a = locate(S, r.e);
+            if (a && a.D && !f && (T.always[S.gave.get(r.m)] || []).includes(id(r.e))) { for (const x of a.D.inside(r.e).slice(1).filter(x => a.D.in(x).e === r.e)) { a.D.take(x); moveTo(x, crateAt(a.D.el)); R.homeless.push(id(x)); } a.D.pull(r.e); continue; }      // built into something that is sold: gone with it, only what was in it is the crew's
+            if (a && a.D && !(f && layIn(S, a, f, r.c, r.s, ['rest', r.m, r.c, r.s].join('/')))) { moveTo(r.e, crateAt(a.D.el)); R.homeless.push(id(r.e)); } }
         const crates = new Set();
         for (const r of S.late) {
-            for (const m of r.crates) { crates.add(m); } const a = where(S, r.m), stray = !!a && S.strays.has(a.e); if (!a || !a.D || !(r.still || stray)) { continue; } const t = r.to(); if (t && (!t.D || t.D.ship === a.D.ship || stray) && layIn(S, a, t, r.c, r.s, r.key)) { S.strays.delete(a.e); }
+            for (const m of r.crates) { crates.add(m); } const a = where(S, r.m), stray = !!a && S.strays.has(a.e); if (!a || !a.D || !(r.still || stray)) { continue; } const t = r.to(); if (t && (!t.D || t.D.ship === a.D.ship || stray) && layIn(S, a, t, r.c, r.s, S.turned.includes(a.e) ? r.key + '|' + id(a.e) : r.key)) { S.strays.delete(a.e); }
         }
         for (const D of new Set(S.strays.values())) { const n = stow(D, [...S.strays].filter(x => x[1] === D && D.by.get(get(x[0], 'ID')) === x[0]).map(x => [x[0]])).length, i = R.subs.find(x => x.how === 'back' && x.to); if (i) { i.crates += n; } } for (const m of crates) { const f = where(S, m); if (f && f.D) { clear(f.D, f.e); } }
+        for (const m of new Set(S.P.steps.flatMap(s => s.crates || []))) { const f = where(S, m); if (f && f.inv && bare1(f.e)) { f.inv.k.splice(f.inv.k.indexOf(f.e), 1); f.who.tags = null; } }      // somebody carries one of the switch's crates about, empty
     }
     // The weapon of a DLC arm. Same arm, same side, hand free: in the hand as before. Otherwise into the arm, wherever that is now, and the game draws it from there. An arm that was sold has taken it along (loose)
     function drawn(S, s, R) {
         const a = s.a, x = one(s.x), f = where(S, a.m), w = person(S, s.who), at = (s.s || '').split(','), h = { m: a.m, c: 0 }; if (f && !isDlc(f.e)) { S.homeless.push({ l: [x], nested: true, key: a.m }); return; }
         if (f && !f.D && w && f.inv === child(w.box, 'inventory') && get(f.e, 'i') === a.i && !els(f.inv, 'Item').some(k => words(k, 'i').some(i => at.includes(i)))) { put(f.inv, s, x); f.who.tags = null; R.back++; return; }
         set(x, 'i', a.s); BACK.npark(S, { who: s.who, h, s: String(a.s), x: xml(x) }, R);
+    }
+    // A stand-in that lies on a stack of ordinary ones (buttons stack) is another kind of thing again by now. One slot holds one kind, the game throws the rest out when it loads (Inventory.CanBePut).
+    // So it moves to a free slot of the same container, several of them together, and if there is none to where cargo is put down
+    function apart(S) {
+        for (const e of S.turned) {
+            const a = locate(S, e); if (!a) { continue; } const h = a.D && a.D.in(e), at = words(e, 'i'), mates = a.D ? h ? slots(boxes(h.e)[h.c])[h.s].map(y => a.D.by.get(y)) : [] : els(a.inv, 'Item').filter(k => words(k, 'i').some(i => at.includes(i))); if (mates.every(k => !k || id(k) === id(e))) { continue; }
+            if (a.D) {
+                const own = pileOf(S, ['apart', a.D.sub, a.D.no, get(h.e, 'ID'), h.c, h.s, id(e)].join('/')); a.D.take(e); const i = room(slots(boxes(h.e)[h.c]), h.s, own, peer(h.e, h.c, h.s));
+                if (i >= 0) { a.D.lay(h.e, h.c, i, e); own.add(get(e, 'ID')); } else { S.spill.push([a.D, [get(e, 'ID')]]); } continue;
+            }
+            const top = child(a.who.box, 'inventory'), holder = v => { for (const k of els(v, 'Item')) { const l = els(k, 'inventory'), c = l.indexOf(a.inv), r = c >= 0 ? [k, c] : l.map(holder).find(x => x); if (r) { return r; } } return null; }, b = a.inv === top ? null : holder(top), box = b && boxes(b[0])[b[1]], like = b ? peer(b[0], b[1], +at[0] || 0) : () => true;
+            const free = b ? (box ? slots(box) : []).map((x, i) => i) : [8, 9, 10, 11, 12, 13, 14, 15, 16, 17], full = new Set(els(a.inv, 'Item').flatMap(k => words(k, 'i')).map(Number)), key = ['apart', a.who.key, inPockets(S).indexOf(b && b[0]), b ? b[1] : '', at.join(), id(e)].join('/'), own = pileOf(S, key), j = own.size ? [...own][0] : free.find(i => !full.has(i) && like(i));
+            if (j !== undefined) { set(e, 'i', j); own.add(j); } else { pull(a.inv, e); S.homeless.push({ l: [e], nested: true, key }); } a.who.tags = null;
+        }
     }
     // whatever has no place any more ends up in crates where cargo is delivered
     function crateBack(S, R) {
@@ -1149,8 +1340,8 @@
     function selfCheck(S, astray) {
         const bad = []; for (const n of S.subs.keys()) {
             const ship = new Ship(n, S.subs.get(n)), old = astray.get(n) || new Set(); for (const D of ship.decks) {
-                const seen = new Set(), inside = new Set(); for (const e of els(D.el)) { const i = get(e, 'ID'); if (i !== undefined) { if (seen.has(i)) { bad.push(n + ': number ' + i + ' used twice'); } seen.add(i); } if (!S.fresh && marksOf(e).length) { bad.push(n + ': label left on ' + id(e)); } }
-                for (const e of D.items()) { for (const x of boxes(e).flatMap(slots).flat()) { if (inside.has(x)) { bad.push(n + ': ' + x + ' is in two places'); } inside.add(x); } }
+                const seen = new Set(), inside = new Set(); for (const e of els(D.el)) { const i = get(e, 'ID'); if (i !== undefined) { if (seen.has(i) && num(i) > 0) { bad.push(n + ': number ' + i + ' used twice'); } seen.add(i); } if (!S.fresh && marksOf(e).length) { bad.push(n + ': label left on ' + id(e)); } }
+                for (const e of D.items()) { for (const x of boxes(e).flatMap(slots).flat()) { if (inside.has(x) && num(x) > 0) { bad.push(n + ': ' + x + ' is in two places'); } inside.add(x); } }
             }
             if (!S.fresh) { for (const x of danglers(ship)) { if (!old.has(x)) { bad.push(n + ': something points at ' + x + ', which is not there'); } } }
         }

@@ -83,7 +83,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
 <div class="page">
   <header>
     <h1>Barotrauma DLC switch</h1>
-    <p>Play a Home &amp; Harbor campaign with friends who don't have the DLC.</p>
+    <p>Play your Home &amp; Harbor campaign with friends who don't have the DLC: this page makes a copy that runs without it. Switch back any time.</p>
   </header>
 
   <main>
@@ -127,7 +127,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
           <button type="button" id="cancel">Cancel</button>
         </div>
       </div>
-      <p id="nothing" hidden></p>
+      <div id="nothing" hidden></div>
       <p><button type="button" class="plain" id="other">Use other files</button></p>
     </section>
 
@@ -135,8 +135,10 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     <section id="done" aria-labelledby="done-title" hidden>
       <h2 id="done-title" tabindex="-1"></h2>
       <p id="done-lead"></p>
-      <p><button type="button" id="get-both">Download both files</button></p>
-      <p id="each-title">If only one arrives: <a id="get-save"></a>, <a id="get-chars"></a>, <a id="get-zip"></a></p>
+      <p id="each-title">You need both files:</p>
+      <p><button type="button" id="get-save"></button></p>
+      <p><button type="button" id="get-chars"></button></p>
+      <p>Or take <a id="get-zip"></a>.</p>
       <p id="proof"></p>
       <h3>Using the new save</h3>
       <ol class="todo" id="todo"></ol>
@@ -163,13 +165,14 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
       <summary>Help</summary>
       <div id="where-files"></div>
       <ul>
-        <li>Host only. On a rented server, get the files from the server, put the new ones there, and turn the DLC off or on in the server's settings.</li>
-        <li>The developers have announced guest slots: with a later patch, a few players without the DLC can join a host who owns it. Until then, and for bigger crews, this page does the job.</li>
+        <li>Host only. On a rented server, get the files from the server and put the new ones there. What to change on the server is on the page after the switch.</li>
+        <li>The developers have announced guest slots for mid-January: a host with the DLC can then take one player without it on a server of up to 4 players, two on 5 to 8, three on 9 or more. Until then, and if more of you don't have it, this page does the job.</li>
         <li>Runs locally in your browser; nothing is uploaded and your original save is not changed. Keep the old save as a backup.</li>
         <li>Tested with the game's server; nobody has played a switched save in the real game yet.</li>
         <li>DLC data is stored inside the new save. Progress made without the DLC carries over when you restore it.</li>
+        <li>Something wrong with a save? The game keeps the last three: where you load a campaign in the game, select it and use the backup button at the bottom left.</li>
         <li>Mods can stay on. A mod that needs Home &amp; Harbor can't. Whatever you have from a mod's extra part for the DLC is lost for good, so empty its bags first.</li>
-        <li>Loading a saved mod list that was made without the DLC also turns the DLC off, so look at Extra Content in the main menu before you open the campaign.</li>
+        <li>The game can turn the DLC off by itself: with a saved mod list that was made without it, after a crash while loading, or when you close the game in the lobby of a host who plays without it. So look at Extra Content in the main menu before you open a campaign with the DLC, and tell friends who own it too.</li>
         <li>Single-player saves do not work.</li>
         <li>Report bugs <a href="https://github.com/garrethcline/barotrauma-dlc-switch/issues" target="_blank" rel="noopener noreferrer">on GitHub</a>. Do not post saves publicly; they contain crew names and Steam IDs.</li>
         <li><span id="version"></span> <a href="https://github.com/garrethcline/barotrauma-dlc-switch" target="_blank" rel="noopener noreferrer">Source code</a>. Not made by the Barotrauma developers.</li>
@@ -248,8 +251,8 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   // A name out of a save or a file name: one line, not endless, no direction tricks, no towers of accents. bdi keeps right-to-left names from turning the sentence around.
   const tidy = (s, max) => { s = String(s === undefined || s === null ? '' : s).replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim(); const l = Array.from(s); return l.length > max ? l.slice(0, max - 1).join('') + '\u2026' : s; };
   const soft = s => (s.match(/[^_]*_?/g) || []).map(x => x.endsWith('_') ? [x, el('wbr')] : x);      // a long name breaks after a _ before it breaks anywhere else
-  const who = s => el('bdi', { className: 'name' }, soft(tidy(s, 48) || 'no name'));
-  const file = s => el('bdi', { className: 'file' }, soft(tidy(s, 120)));
+  const who = s => el('bdi', { className: 'name', translate: false }, soft(tidy(s, 48) || 'no name'));
+  const file = s => el('bdi', { className: 'file', translate: false }, soft(tidy(s, 120)));
   const count = (n, one, many) => (Number.isFinite(n) ? n : 0).toLocaleString('en-US') + ' ' + (n === 1 ? one : many);
   const kb = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)).toLocaleString('en-US') + ' KB' : (n / 1e6).toFixed(1) + ' MB';
   const and = l => l.flatMap((x, i) => i === 0 ? [x] : [i === l.length - 1 ? ' and ' : ', ', x]);
@@ -258,6 +261,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const say = t => { $('say').textContent = t; };
   function notice(...kids) { const n = $('notice'); n.hidden = !kids.length; fill(n, kids.length ? el('p', null, ...kids) : []); if (kids.length) { n.scrollIntoView({ block: 'nearest' }); } }
+  const also = (...kids) => { const n = $('notice'); if (n.hidden) { notice(...kids); } else { n.append(el('p', null, ...kids)); } };
 
   const SYSTEM = (s => /Win/i.test(s) ? 'Windows' : /Mac|iPhone|iPad/i.test(s) ? 'Mac' : /Linux|X11|CrOS/i.test(s) && !/Android/i.test(s) ? 'Linux' : 'Windows')((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent);
   const PHONE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (SYSTEM === 'Mac' && navigator.maxTouchPoints > 1);
@@ -266,14 +270,14 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     subs: { Windows: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Barotrauma\\Content\\Submarines', Mac: '~/Library/Application Support/Steam/steamapps/common/Barotrauma/Barotrauma.app/Contents/MacOS/Content/Submarines', Linux: '~/.local/share/Steam/steamapps/common/Barotrauma/Content/Submarines' },
   };
   const IN_PICKER = { Windows: 'Paste it into "File name" and press Enter.', Mac: 'Press Cmd+Shift+G, paste it and press Enter.', Linux: 'Press Ctrl+L, paste it and press Enter.' };
-  const TO_OPEN = { Windows: 'The button copied its path: paste it into Explorer\'s address bar.', Mac: 'The button copied its path: in Finder, press Cmd+Shift+G and paste it.', Linux: 'The button copied its path: in your file manager, press Ctrl+L and paste it.' };
+  const TO_OPEN = { Windows: 'The download buttons copied its path: paste it into the address bar of any folder window and press Enter.', Mac: 'The download buttons copied its path: in Finder, press Cmd+Shift+G, paste it and press Enter.', Linux: 'The download buttons copied its path: in your file manager, press Ctrl+L, paste it and press Enter.' };
   async function copy(button, from) {
     const text = from.value === undefined ? from.textContent : from.value, was = button.dataset.was || (button.dataset.was = button.textContent); let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { if (from.select) { from.select(); } else { getSelection().selectAllChildren(from); } try { ok = document.execCommand('copy'); } catch (x) { ok = false; } }
     const keys = SYSTEM === 'Mac' ? 'Command+C' : 'Ctrl+C'; button.textContent = ok ? 'Copied' : 'Press ' + keys; say(ok ? 'Copied.' : 'Selected. Press ' + keys + ' to copy.'); setTimeout(() => { button.textContent = was; }, 2000);
   }
   function folders(which) {      // the visitor's own system first
-    const list = Object.entries(FOLDERS[which]).sort((a, b) => (b[0] === SYSTEM) - (a[0] === SYSTEM)), line = ([system, path], i) => { const code = el('code', null, path.match(/[^\\/]*[\\/]?/g).map(x => x ? [x, el('wbr')] : '')), b = el('button', { type: 'button', 'aria-label': 'Copy the ' + system + ' path' }, 'Copy'); b.addEventListener('click', () => copy(b, code)); return el(i ? 'li' : 'p', null, i ? system + ': ' : '', code, ' ', b); };
+    const list = Object.entries(FOLDERS[which]).sort((a, b) => (b[0] === SYSTEM) - (a[0] === SYSTEM)), line = ([system, path], i) => { const code = el('code', { translate: false }, path.match(/[^\\/]*[\\/]?/g).map(x => x ? [x, el('wbr')] : '')), b = el('button', { type: 'button', 'aria-label': 'Copy the ' + system + ' path' }, 'Copy'); b.addEventListener('click', () => copy(b, code)); return el(i ? 'li' : 'p', null, i ? system + ': ' : '', code, ' ', b); };
     return el('div', { className: 'folders' }, line(list[0], 0), el('details', null, el('summary', null, 'Not on ' + SYSTEM + '?'), el('ul', null, list.slice(1).map((x, i) => line(x, i + 1)))));
   }
 
@@ -304,8 +308,9 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   const nameOf = (s, c) => !c || fit(s, c) === 3 ? s.base + s.copy : s.base;
 
   // NewCrew, NewCrew_noDLC1, NewCrew_DLC1, NewCrew_noDLC2, NewCrew_DLC2: both files get the new name, and it is never the old one
-  const GIVEN = 'dlc-switch-names', given = new Set(); try { for (const n of JSON.parse(localStorage.getItem(GIVEN) || '[]')) { given.add(String(n)); } } catch (e) { /* no memory, then for this visit only */ }
+  const GIVEN = 'dlc-switch-names', given = new Set(), recall = () => { try { for (const n of JSON.parse(localStorage.getItem(GIVEN) || '[]')) { given.add(String(n)); } } catch (e) { /* no memory, then for this visit only */ } };
   function newName(old, to) {
+    recall();      // another tab may have given out some since
     const m = /^(.+)_(noDLC|DLC)(\d{1,6})$/i.exec(old), n = m ? Number(m[3]) : 0, plain = !m || /^no/i.test(m[2]);
     const base = Array.from((m ? m[1] : old).normalize('NFC').replace(/[\p{Cc}\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff<>:"/\\|?*]/gu, '_').replace(/^[.\s]+/, '')).slice(0, 100).join('') || 'campaign';
     let k = to === 'off' ? n + 1 : m && plain ? n : n + 1; const name = () => base + (to === 'off' ? '_noDLC' : '_DLC') + k; while (given.has(name().toLowerCase())) { k++; } return name();
@@ -318,10 +323,11 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     const t = $(id + '-title'); t.focus({ preventScroll: true }); const y = $(id).getBoundingClientRect().top; if (y < 0 || y > innerHeight * .4) { $(id).scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); }
   }
   const showing = id => !$(id).hidden;
-  function forget() { for (const u of urls) { setTimeout(() => URL.revokeObjectURL(u), 5000); } urls = []; for (const id of ['get-zip', 'get-save', 'get-chars']) { $(id).removeAttribute('href'); } }
+  function forget() { for (const u of urls) { setTimeout(() => URL.revokeObjectURL(u), 5000); } urls = []; $('get-zip').removeAttribute('href'); files2go = {}; }
   function restart() { turn++; if (working) { stopWorker(); working = false; } bay = { save: null, chars: null }; odd = ''; info = null; sub = spare = null; forget(); notice(); paintBays(); choosing(false); show('files'); }
 
-  const HINT = { notsave: 'Needs a .save file from the Multiplayer folder.', damaged: 'Try copying it again or use a backup.', xml: 'Try copying it again or use a backup.', notchars: '' };
+  const BACKUPS = 'game keeps the last three saves: where you load a campaign in the game, select it and use the backup button at the bottom left.', BACKUP = 'Try copying it again. If that doesn\'t help: the ' + BACKUPS;
+  const HINT = { notsave: 'Needs a .save file from the Multiplayer folder.', damaged: BACKUP, xml: BACKUP, notchars: '' };
   function paintBay(kind, is, name, ...note) { const b = $('bay-' + kind); b.dataset.is = is; fill(b, el('p', { className: 'bay-name' }, file(name)), ' ', el('p', { className: 'bay-note' }, ...note)); }
   function paintBays(busy) {
     const { save, chars } = bay, hint = $('files-hint'); hint.hidden = true; $('bays').hidden = !save && !chars;
@@ -334,7 +340,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     $('files-title').textContent = save || chars ? (odd ? 'Files do not match' : (save && save.bad) || (chars && chars.bad) ? 'Could not read files' : save && chars ? 'Reading files' : 'Need the other file') : 'Load your campaign'; $('files-title').classList.toggle('away', !save && !chars);
   }
 
-  function handedOut() { const n = $('get-both').dataset.name; if (!n) { return; } given.add(n.toLowerCase()); try { localStorage.setItem(GIVEN, JSON.stringify([...new Set([...JSON.parse(localStorage.getItem(GIVEN) || '[]'), n.toLowerCase()])].slice(-300))); } catch (e) { /* see above */ } }
+  function handedOut() { const n = $('get-zip').dataset.name; if (!n) { return; } given.add(n.toLowerCase()); try { localStorage.setItem(GIVEN, JSON.stringify([...new Set([...JSON.parse(localStorage.getItem(GIVEN) || '[]'), n.toLowerCase()])].slice(-300))); } catch (e) { /* see above */ } }
 
   // ------------------------------------------------------------------ files come in
   const WHY = { archive: ' is an archive. Extract it first.', sub: ' is a .sub file. Load the campaign files first.', xml: ' is not the character file (must end in _CharacterData.xml).', folder: ' has no campaign in it. The folder to load is Multiplayer.', other: ' is not a save or character file.' };
@@ -349,21 +355,28 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     const kept = bay.save && bay.chars && !odd ? { save: null, chars: null } : bay;      // a complete pair is done with: new files start over
     const same = (l, x) => x && l.some(y => y.name === x.name); if (same(S, kept.save)) { kept.save = null; } if (same(C, kept.chars)) { kept.chars = null; }
     const saves = [...S, kept.save].filter(x => x), chars = [...C, kept.chars].filter(x => x), pairs = [];
-    for (const s of saves) { const c = chars.map(x => [fit(s, x), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0])[0]; if (c && (S.includes(s) || C.includes(c[1]))) { pairs.push({ save: s, chars: c[1], how: c[0] }); } }
+    for (const s of saves) { const c = chars.map(x => [fit(s, x), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || Math.abs(a[1].file.lastModified - s.file.lastModified) - Math.abs(b[1].file.lastModified - s.file.lastModified))[0]; if (c && (S.includes(s) || C.includes(c[1]))) { pairs.push({ save: s, chars: c[1], how: c[0] }); } }
     odd = ''; sub = null; info = null; forget(); let next = null; const boats = X.filter(f => f.kind === 'sub'); spare = boats.length === 1 ? boats[0].file : null;
     if (pairs.length === 1) { next = pairs[0]; } else if (pairs.length > 1) { choose(pairs); return; } else if (S.length > 1) { choose(S.map(save => ({ save, chars: null }))); return; } else {
       next = { save: S[0] || kept.save, chars: C.length > 1 ? null : C[0] || kept.chars }; if (C.length > 1) { notice('Found ', count(C.length, 'character file', 'character files'), ', none matching the save. ', next.save ? ['Need ', file(next.save.base + next.save.copy + '_CharacterData.xml'), '.'] : 'Add the .save file.'); }
       if (next.save && next.chars) { odd = C.length ? 'chars' : 'save'; }
     }
     const left = all.filter(f => f !== next.save && f !== next.chars && f.file !== spare); if (left.length && !(C.length > 1 && !next.chars)) { notice(left.length > 2 ? count(left.length, 'extra file', 'extra files') + ' ignored.' : [and(left.map(f => file(f.name))), ' ignored.']); }
-    if (next.how === 1) { notice(file(next.save.name), ' and ', file(next.chars.name), ' have different numbers. If they are not from the same download, load the right pair.'); }
+    numbers(next);
     return use(next);
   }
+  // The character file is gone for good: the game lets everybody start with a new character then, and so does this
+  function without(save) {
+    const base = save.base + save.copy, b = el('button', { type: 'button', className: 'plain' }, 'Go on without it'), h = $('files-hint');
+    b.addEventListener('click', safely(() => use({ save, chars: { file: { size: 0 }, name: base + '_CharacterData.xml', kind: 'chars', base, copy: '', old: save.old, bytes: new TextEncoder().encode('<CharacterData />').buffer } })));
+    h.hidden = false; fill(h, 'Is the character file gone for good? ', b, '. Everybody starts with a new character then, and what they had on them is gone.');
+  }
+  function numbers(p) { if (p.how === 1) { notice(file(p.save.name), ' and ', file(p.chars.name), ' have different numbers. If they are not from the same download, load the right pair.'); } }
   function choosing(on) { $('choose').hidden = !on; $('hint').hidden = on; $('zone').classList.toggle('choosing', on); }
   function choose(list) {
-    bay = { save: null, chars: null }; paintBays(); show('files', true);
+    turn++; bay = { save: null, chars: null }; paintBays(); show('files', true);      // what is still being read is not wanted any more
     list.sort((a, b) => b.save.file.lastModified - a.save.file.lastModified); $('files-title').textContent = 'Select a campaign'; $('files-title').classList.remove('away');
-    const buttons = list.slice(0, 40).map(p => { const d = day(p.save.file.lastModified), b = el('button', { type: 'button' }, file(p.save.old ? p.save.base : nameOf(p.save, p.chars)), p.save.old ? ' (backup ' + (Number(p.save.old) + 1) + ')' : '', d ? el('span', null, ' saved ' + d) : ''); b.addEventListener('click', safely(() => { notice(); return use(p); })); return b; });
+    const buttons = list.slice(0, 40).map(p => { const d = day(p.save.file.lastModified), b = el('button', { type: 'button' }, file(p.save.base + p.save.copy), p.save.old ? ' (backup ' + (Number(p.save.old) + 1) + ')' : '', d ? el('span', null, ' saved ' + d) : ''); b.addEventListener('click', safely(() => { notice(); numbers(p); return use(p); })); return b; });
     const other = el('button', { type: 'button', className: 'plain' }, 'Use other files'); other.addEventListener('click', restart);
     fill($('choose'), el('p', null, 'Found ', count(list.length, 'campaign', 'campaigns'), ', newest first:'), el('div', { className: 'choose' }, buttons), list.length > buttons.length ? el('p', null, 'Only the newest ' + buttons.length + ' are listed.') : '', other); choosing(true); $('files-title').focus();
   }
@@ -374,9 +387,12 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     if ((save && save.bad) || (chars && chars.bad) || odd || !save) { stop(); return; }
     paintBays(true); let got; try { got = await ask('read', { save: save.bytes, chars: chars ? chars.bytes : null }); } catch (e) {
       if (my !== turn || e.stopped) { return; } if (!e.code) { broke('Reading the files', e); return; }
-      const b = bay[e.file] || save; b.bad = [e.message, HINT[e.code] ? ' ' + HINT[e.code] : '']; stop(); return;
+      const b = bay[e.file] || save; b.bad = [e.message, HINT[e.code] ? ' ' + HINT[e.code] : '']; stop(); if (chars && b === chars) { without(save); } return;
     }
-    if (my !== turn) { return; } info = got.info; info.of = got.id; if (!chars && (info.dlc || info.parked)) { stop(); return; }
+    if (my !== turn) { return; } info = got.info; info.of = got.id;
+    // The game writes both files after a round, the save alone also when a campaign is only loaded, and the character file alone when somebody makes a new character
+    if (chars && save.file.lastModified - chars.file.lastModified > 432e5) { also(file(chars.name), ' is from ' + day(chars.file.lastModified) + ', ', file(save.name), ' from ' + day(save.file.lastModified) + '. That is normal if you have only loaded the campaign since. If one of them is an old copy, get the right pair first.'); }
+    if (!chars && (info.dlc || info.parked)) { stop(); without(save); return; }
     ready();
   }
 
@@ -393,23 +409,27 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     l.push(row('DLC', 'Home & Harbor is ', el('strong', null, i.dlc ? 'on' : 'off'), i.parked ? (i.dlc ? ' (stored DLC data still present)' : ' (DLC data stored in save)') : ''));
     return l;
   }
-  const newer = (i, to) => ['Save is from Barotrauma ', tidy(i.version, 20), ', newer than tested (', T.game, '). ', to === 'off' ? 'If the update added new DLC items, they are not stored and will be gone. Keep your old save.' : 'Check the summary before playing.'];
+  const newer = (i, to) => ['Save is from Barotrauma ', tidy(i.version, 20), ', newer than tested (', T.game, '). ', to === 'off' ? 'If the update added new DLC items, they are not stored and will be gone. Keep your old save.' : to ? 'Check the summary before playing.' : ''];
   function ready() {
     const to = direction(), title = nameOf(bay.save, bay.chars); fill($('ready-title'), soft(tidy(title, 80))); fill($('facts'), facts(info, !!bay.chars)); $('newer').hidden = !info.newer; fill($('newer'), newer(info, to));
     $('offer').hidden = !to; $('nothing').hidden = !!to; $('loan').hidden = !(to === 'off' && info.needsLoan); $('work').hidden = true; $('offer-text').hidden = false; $('go').disabled = false;
     if (to) {
-      $('go').hidden = false; $('go').textContent = to === 'off' ? 'Remove DLC' : 'Restore DLC';
-      $('offer-text').textContent = to === 'off' ? 'Creates a copy without the DLC and stores DLC data inside it.' : 'Creates a copy with the stored DLC data restored and current progress kept.';
-    } else { fill($('nothing'), el('strong', null, 'Nothing to switch.'), ' This save does not use Home & Harbor.'); }
+      $('go').hidden = false; $('go').textContent = to === 'off' ? 'Switch the DLC off' : 'Switch the DLC on';
+      $('offer-text').textContent = to === 'off' ? 'Makes a copy that runs without the DLC. Everything from the DLC is kept inside it until you switch back.' : (info.dlc ? 'The DLC was on when this copy was last played. ' : '') + 'Makes a copy with everything from the DLC back in place. What you did in the meantime stays' + (info.dlc ? ', only DLC outposts are as they were before the switch.' : '.') + (info.dlc ? ' To play without the DLC again, load the new files here and switch it off.' : '');
+    } else if (info.had) {      // the game has saved it without the DLC, or the stored data is gone: only an older file can help
+      fill($('nothing'), el('p', null, el('strong', null, 'Nothing to switch in this file.'), ' Home & Harbor was on in this campaign before, but the game has saved this file without it, and what came from the DLC is gone from it. You need a copy from before that.'),
+        el('p', null, /_DLC\d+$/i.test(title) ? 'The noDLC copy that this file was made from still has everything: load that one here again. ' : '', 'The ', BACKUPS, ' Turn Home & Harbor on first, and don\'t play on before.'));
+    } else { fill($('nothing'), el('p', null, el('strong', null, 'Nothing to switch.'), ' This save does not use Home & Harbor.')); }
     if (!$('loan').hidden) { sub = sub || spare; loanList(); } else if (spare) { notice(file(spare.name), ' ignored.'); } spare = null;
     $('loan-say').hidden = true; show('ready');
   }
 
   // ------------------------------------------------------------------ a submarine to borrow
+  let lastLoan = '';      // the one of their own they started with: still chosen after Cancel
   const ownSubs = () => info.subs.filter(s => !s.dlc && !s.current);
   function loanList() {
     const own = ownSubs(), list = [], tier = info.subs.find(s => s.current).tier, most = tier === 1 ? ' (Tier I)' : tier === 2 ? ' (Tier II or lower)' : ''; fill($('loan-why'), who(info.sub), ' uses Home & Harbor parts and cannot load without the DLC. It will be stored while the crew and items move to a temporary sub.');
-    own.forEach((s, i) => { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-' + i, value: String(i) }); if (i === 0 && !sub) { r.checked = true; } r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-' + i }, who(s.name), ' (owned)'))); });
+    own.forEach((s, i) => { const r = el('input', { type: 'radio', name: 'loan', id: 'loan-' + i, value: String(i) }); if (!sub && (own.some(x => x.name === lastLoan) ? s.name === lastLoan : i === 0)) { r.checked = true; } r.addEventListener('change', () => { $('loan-say').hidden = true; }); list.push(el('div', { className: 'option' }, r, el('label', { htmlFor: 'loan-' + i }, who(s.name), ' (owned)'))); });
     const input = el('input', { type: 'file', id: 'loan-file', accept: PHONE ? '' : '.sub', 'aria-label': 'Choose a .sub file' }), button = '', chosen = el('span', { id: 'loan-chosen' }, sub ? file(sub.name) : own.length ? '' : el('span', null, 'e.g. Dugong.sub'));
     input.addEventListener('click', () => hand('subs'));
     input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) { pickSub(f); } });
@@ -423,13 +443,13 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   }
   function loanSay(...kids) { const p = $('loan-say'); fill(p, ...kids); p.hidden = false; p.scrollIntoView({ block: 'nearest' }); }
   async function loanPicked() {
-    const r = document.querySelector('input[name="loan"]:checked'); if (r && r.value !== 'file') { return { name: ownSubs()[Number(r.value)].name }; }
+    const r = document.querySelector('input[name="loan"]:checked'); lastLoan = r && r.value !== 'file' ? ownSubs()[Number(r.value)].name : ''; if (lastLoan) { return { name: lastLoan }; }
     if (!sub) { loanSay('Select a submarine first.'); $('loan-file').focus(); return null; }
     try { return { name: sub.name.replace(/\.sub$/i, ''), data: await sub.arrayBuffer() }; } catch (e) { loanSay('Could not read ', file(sub.name), '. Select it again.'); return null; }
   }
 
   // ------------------------------------------------------------------ the switch
-  const STEPS = { off: ['Removing DLC', 'Verifying round-trip restore', 'Building zip'], on: ['Restoring DLC', 'Verifying save', 'Building zip'] };
+  const STEPS = { off: ['Switching the DLC off', 'Checking the way back', 'Packing the files'], on: ['Switching the DLC on', 'Checking the save', 'Packing the files'] };
   function paintSteps(to, at) { fill($('steps'), STEPS[to].map((t, i) => { const li = el('li', null, t, i < at ? ': done' : i === at ? '...' : ''); li.dataset.is = i < at ? 'done' : i === at ? 'now' : 'wait'; if (i === at) { li.setAttribute('aria-current', 'step'); } return li; })); if (STEPS[to][at]) { say('Step ' + (at + 1) + ' of 3: ' + STEPS[to][at] + '.'); } }
   async function flip() {
     if (working || !info) { return; } const to = direction(); if (!to) { return; } working = true; const my = ++turn; let loan;
@@ -451,7 +471,10 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   function cancel() { if (!working) { return undefined; } turn++; stopWorker(); working = false; const again = bay; bay = { save: null, chars: null }; return use(again); }
 
   // ------------------------------------------------------------------ the result
-  const link = (a, name, data) => { const u = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' })); urls.push(u); a.href = u; a.download = name; };
+  const link = (a, name, data) => { const u = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' })); urls.push(u); a.href = u; a.download = name; return a; };
+  // One button for each file: a browser that gets two files from one click asks first, and without an answer the second one never comes (Chrome). A double click is one click
+  let files2go = {}; const hold = {};
+  function fetchFile(id) { const a = files2go[id], now = Date.now(); if (!a || now - (hold[id] || 0) < 1000) { return; } hold[id] = now; hand('saves'); handedOut(); a.click(); }
   const fold = (title, inside) => el('details', null, el('summary', null, title), inside);
   const where = w => w === 'fitted' ? 'fitted' : w === 'sub' ? 'on board' : who(w);
   function table(name, head, rows) { const max = 500; return el('div', { className: 'scroll', tabIndex: 0, role: 'region', 'aria-label': name }, el('table', null, el('thead', null, el('tr', null, head.map(h => el('th', { scope: 'col' }, h)))), el('tbody', null, rows.slice(0, max).map(r => el('tr', null, r.map(c => el('td', null, c)))), rows.length > max ? el('tr', null, el('td', { colSpan: head.length }, 'And ' + count(rows.length - max, 'more line.', 'more lines.'))) : ''))); }
@@ -470,9 +493,10 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     const guns = of('cuttinglaserturret', 'swarmlauncher', 'thalescannon'), weak = [of('descendantbattery', 'descendantshuttlebattery').length && 'batteries', of('descendantsupercapacitor').length && 'supercapacitors'].filter(x => x);
     if (now.newer) { look.push(el('p', null, newer(now, 'off'))); }
     if (guns.length) { look.push(el('p', null, count(guns.length, 'replaced gun has', 'replaced guns have') + ' no ammunition. Load ammunition for: ' + [...new Set(guns.map(x => label(x.to)))].join(', ') + '.')); }
-    if (r.marked) { look.push(el('p', null, 'Items that say "DLC not installed" in your inventory stand in for DLC items. Most of them are orange. Don\'t sell them: what is sold stays sold. The shop does not mark them.')); }
+    if (r.marked) { look.push(el('p', null, 'Items that say "DLC not installed" in your inventory stand in for DLC items. Most of them are orange. Shops don\'t buy them. Don\'t throw them away: what is gone stays gone.')); }
     if (weak.length) { look.push(el('p', null, 'Replaced ' + weak.join(' and ') + ' hold less power.')); }
-    for (const x of r.subs || []) { if (x.how === 'loan' && r.lent) { look.push(el('p', null, 'Guns you buy for ', who(x.to), ' are gone when ', who(x.name), ' comes back.')); } }
+    for (const x of r.subs || []) { if (x.how === 'loan' && r.lent) { look.push(el('p', null, 'Guns you buy for ', who(x.to), ' are gone when ', who(x.name), ' comes back. The same goes for everything that came with it, also in your bags. Shops don\'t buy that.', x.left ? ' ' + count(x.left, 'thing that lay', 'things that lay') + ' in it stayed out, so check its fuel and ammunition.' : ''));  } }
+    if (r.mods) { look.push(el('p', null, 'You use mods. If one of them has things that need Home & Harbor, the game deletes those and what is in them. Empty them in the game first, then switch again. And save your mod list in the game: loading it when you switch back puts the DLC in its old place.')); }
     if (now.heavy) { look.push(el('p', null, HEAVY)); }
     stay.push(el('p', null, 'Crew and skills', Number.isFinite(now.bank) ? ', ' + count(now.bank, 'mark', 'marks') : '', ', map', now.place ? [' (', who(now.place), ')'] : '', ', and all non-DLC content.'));
     if (r.crated) { stay.push(el('p', null, count(r.crated, 'non-DLC item', 'non-DLC items') + ' moved out of DLC containers or limbs; find ' + (r.crated === 1 ? 'it' : 'them') + ' at cargo spawn.')); }
@@ -480,7 +504,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     if (r.stands.length) { stand.push(fold(count(r.stands.length, 'part', 'parts and items'), table('Replacements', ['DLC', 'Replacement', 'Where'], grouped(r.stands, ['id', 'to', 'where']).map(g => [times(g.n, label(g.x.id)), label(g.x.to), where(g.x.where)])))); }
     if (r.places.length) { stand.push(fold(count(r.places.length, 'DLC location set to standard outpost', 'DLC locations set to standard outposts'), lines(r.places.map(p => [who(p.name), p.type === 'PlayerOutpost' ? ' (player outpost)' : ''])))); }
     if (r.jobs.length) { stand.push(fold(count(r.jobs.length, 'crew member given a vanilla job', 'crew members given vanilla jobs'), lines(r.jobs.map(j => [who(j.who), ': ', JOBS[j.to] || tidy(j.to, 40)])))); }
-    const boats = (r.subs || []).map(x => x.name), more = [r.missions.length && count(r.missions.length, 'mission', 'missions'), r.cargo && count(r.cargo, 'pending delivery', 'pending deliveries'), r.creatures && count(r.creatures, 'creature', 'creatures'), r.conditions && count(r.conditions, 'affliction', 'afflictions')].filter(x => x), inside = r.parked.reduce((n, x) => n + (x.inside || 0), 0);
+    const boats = (r.subs || []).map(x => x.name), more = [r.missions.length && count(r.missions.length, 'mission', 'missions'), r.cargo && count(r.cargo, 'pending delivery', 'pending deliveries'), r.creatures && count(r.creatures, 'creature', 'creatures'), r.hires && count(r.hires, 'new crew member who has not come on board yet', 'new crew members who have not come on board yet'), r.conditions && count(r.conditions, 'affliction', 'afflictions')].filter(x => x), inside = r.parked.reduce((n, x) => n + (x.inside || 0), 0);
     if (boats.length) { away.push(el('p', null, boats.length === 1 ? 'Submarine: ' : 'Submarines: ', some(boats, 8))); }
     if (r.parked.length) { away.push(fold(count(r.parked.length, 'item', 'items') + (inside ? ' (' + inside.toLocaleString('en-US') + ' more inside)' : ''), table('Stored', ['DLC', 'Location'], grouped(r.parked, ['id', 'where']).map(g => [times(g.n, label(g.x.id)), where(g.x.where)])))); }
     if (more.length) { away.push(el('p', null, and(more))); }
@@ -488,38 +512,44 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
     return [look.length ? row('Notes', look) : '', row('Kept', stay), row('Replaced', stand.length ? stand : el('p', null, 'None.')), row('Stored', away)];
   }
   function sumOn(r, now) {
-    const back = [], look = [], owned = new Set(now.subs.map(s => s.name)), { traded = [], claimed = [], replaced = [] } = r;
+    const back = [], look = [], owned = new Set(now.subs.map(s => s.name)), { traded = [], claimed = [], replaced = [], ended = [] } = r;
     for (const x of r.subs || []) { back.push(el('p', null, x.to ? [...(x.current === false ? [who(x.name), ' restored to owned subs; active sub remains ', who(now.sub), '.'] : ['Active sub: ', who(x.name), ' (restored).']), owned.has(x.to) ? '' : [' ', who(x.to), ' (temporary sub) removed.'], x.moved ? [' ', count(x.moved, 'item', 'items'), ' moved back', x.crates ? ['; check ', count(x.crates, 'crate', 'crates'), ' at cargo spawn'] : '', '.'] : ''] : [who(x.name), ' restored.'])); }
     const n = [r.back && count(r.back, 'item', 'items') + ' that ' + (r.back === 1 ? 'was' : 'were') + ' stored', r.stands && count(r.stands, 'part', 'parts and items') + ' restored from replacements', r.places && count(r.places, 'DLC location', 'DLC locations') + ' restored'].filter(x => x);
     if (n.length) { back.push(el('p', null, and(n))); }
-    if (r.older) { look.push(el('p', null, 'The character file may be from another save of this campaign: something is in a pocket and on board as well. Check that the two files belong together.')); }
+    const below = now.packs.slice(now.packs.findIndex(p => T.names.some(n => n.toLowerCase() === p.trim().toLowerCase())) + 1);      // Enable puts the DLC at the end of the list, the save has the old order
+    if (below.length) { look.push(el('p', null, 'The game may mark this save with a warning about the order of your mods, because Home & Harbor stood above ', some(below, 8), '. You can load it anyway.')); }
+    if (r.older) { look.push(el('p', null, 'The character file may be from another day: what somebody carries doesn\'t fit the save. Check that the two files belong together.')); }
     if (r.homeless.length) { look.push(fold(count(r.homeless.length, 'item did not fit back into place. It is', 'items did not fit back into place. They are') + ' at cargo spawn' + (r.crates ? ', in or beside ' + count(r.crates, 'crate', 'crates') : '') + '.', lines(kinds(r.homeless)))); }
     if (traded.length) { look.push(fold(count(traded.length, 'replacement was sold or lost, so another item of the same kind became the DLC item.', 'replacements were sold or lost, so other items of the same kind became the DLC items.'), lines(tally(traded.map(x => label(x.as) + ' is now ' + label(x.id)))))); }
-    const sold = r.lost.filter(x => x.how === 'sold'), yard = r.lost.filter(x => x.how === 'shipyard'), part = r.lost.filter(x => x.how === 'part'), left = r.lost.filter(x => x.how === 'borrowed'), nobody = r.lost.filter(x => x.how === 'person');
+    const sold = r.lost.filter(x => x.how === 'sold'), yard = r.lost.filter(x => x.how === 'shipyard'), part = r.lost.filter(x => x.how === 'part'), left = r.lost.filter(x => x.how === 'borrowed' && x.id !== 'paid repairs'), nobody = r.lost.filter(x => x.how === 'person');
     if (sold.length) { look.push(fold(count(sold.length, 'DLC item did not come back because its replacement was sold or lost.', 'DLC items did not come back because their replacements were sold or lost.'), lines(kinds(sold.map(x => x.id))))); }
     if (yard.length) { look.push(fold(count(yard.length, 'part was', 'parts were') + ' replaced at a shipyard (re-fit ' + (yard.length === 1 ? 'it' : 'them') + ' there for free).', lines(kinds(yard.map(x => x.id))))); }
     if (part.length) { look.push(fold(count(part.length, 'part belongs', 'parts belong') + ' to a replaced one and ' + (part.length === 1 ? 'comes' : 'come') + ' back with it.', lines(kinds(part.map(x => x.id))))); }
     if (left.length) { look.push(fold(count(left.length, 'part was', 'parts were') + ' on the temporary sub or on order for it, and ' + (left.length === 1 ? 'is' : 'are') + ' gone with it.', lines(kinds(left.map(x => x.id))))); }
-    for (const x of r.subs || []) { if (x.stripped) { look.push(el('p', null, 'The borrowed ', who(x.to), ' is missing ' + x.stripped.toLocaleString('en-US') + ' of its own fitted parts, sold or taken along.')); } }
+    if (r.lost.some(x => x.id === 'paid repairs')) { look.push(el('p', null, 'The repairs you paid for on the temporary sub are gone with it.')); }
+    for (const x of r.subs || []) { if (x.stripped) { look.push(el('p', null, 'The borrowed ', who(x.to), ' is missing ' + x.stripped.toLocaleString('en-US') + ' of its own fitted parts, sold or taken apart.')); }
+        if (x.returned) { look.push(el('p', null, count(x.returned, 'thing', 'things') + ' that came with ', who(x.to), ' went back with it, also out of bags and pockets.')); } }
     const cage = r.lost.filter(x => x.how === 'cage').length; if (cage) { look.push(el('p', null, count(cage, 'caught monster was left out because its cage is', 'caught monsters were left out because their cages are') + ' not on this submarine.')); }
     if (r.wires) { look.push(el('p', null, count(r.wires, 'loose wire that was left hanging is', 'loose wires that were left hanging are') + ' gone.')); }
     if (nobody.length) { look.push(el('p', null, count(nobody.length, 'DLC job/order/affliction', 'DLC jobs/orders/afflictions') + ' not restored (character missing or replaced): ', some([...new Set(nobody.map(x => x.who))], 8), '.')); }
     if (r.dropped.length) { look.push(el('p', null, count(r.dropped.length, 'mission was', 'missions were') + ' dropped: the place has changed, or the DLC does not have ' + (r.dropped.length === 1 ? 'it' : 'them') + '.')); }
     if (claimed.length) { look.push(el('p', null, claimed.length === 1 ? 'The outpost you claimed in the meantime was kept: ' : 'Outposts you claimed in the meantime were kept: ', some(claimed, 8), '.')); }
+    if (ended.length) { look.push(el('p', null, 'You finished the campaign in the meantime. As with the DLC on, that ends ', ended.length === 1 ? 'your own outpost: ' : 'your own outposts: ', some(ended, 8), '.')); }
     if (replaced.length) { look.push(el('p', null, some(replaced, 8), replaced.length === 1 ? ' is your old outpost again.' : ' are your old outposts again.', ' What you built there in the meantime is gone.')); }      // claimed a second time, with the DLC on by mistake
     if (now.heavy) { look.push(el('p', null, HEAVY)); }
-    return [row('Kept', el('p', null, r.fresh ? 'Unchanged since DLC removal (matches original save).' : 'All progress made while DLC was off' + (r.lost.length || r.dropped.length || replaced.length ? ', except what Notes lists.' : '.'))), row('Restored', back.length ? back : el('p', null, 'DLC flag only (no stored items).')), look.length ? row('Notes', look) : ''];
+    return [row('Kept', el('p', null, r.fresh ? 'Nothing was changed meanwhile: this is your original save again.' : 'All progress made while DLC was off' + (r.lost.length || r.dropped.length || replaced.length || ended.length ? ', except what Notes lists.' : '.'))), row('Restored', back.length ? back : el('p', null, 'DLC flag only (no stored items).')), look.length ? row('Notes', look) : ''];
   }
   function done(to, name, out) {
-    const old = nameOf(bay.save, bay.chars), off = to === 'off'; forget(); link($('get-zip'), name + '.zip', out.zip); link($('get-save'), name + '.save', out.save); link($('get-chars'), name + '_CharacterData.xml', out.chars);
-    $('get-both').dataset.name = name; fill($('done-title'), soft(tidy(name, 110)), ' is ready'); $('done-lead').textContent = off ? 'Home & Harbor removed.' : 'Home & Harbor restored.';
-    fill($('get-zip'), 'both as a zip'); fill($('get-save'), file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
-    $('proof').textContent = off ? 'Verified: round-trip restore matches the original save byte for byte.' : out.report.lost.length || out.report.dropped.length ? 'Checked: no broken links in the save. Notes below lists what did not come back.' : 'Checked: no broken links in the save.';
+    const old = nameOf(bay.save, bay.chars), off = to === 'off'; forget(); link($('get-zip'), name + '.zip', out.zip); files2go = { 'get-save': link(el('a'), name + '.save', out.save), 'get-chars': link(el('a'), name + '_CharacterData.xml', out.chars) }; hold['get-save'] = hold['get-chars'] = 0;
+    $('get-zip').dataset.name = name; fill($('done-title'), soft(tidy(name, 110)), ' is ready'); $('done-lead').textContent = off ? 'Home & Harbor is off in this copy.' : 'Home & Harbor is back on.';
+    fill($('get-zip'), 'both as a zip'); fill($('get-save'), 'Download ', file(name + '.save'), ' (' + kb(out.save.length) + ')'); fill($('get-chars'), 'Download ', file(name + '_CharacterData.xml'), ' (' + kb(out.chars.length) + ')');
+    $('proof').textContent = off ? 'Checked: switching it back on gives exactly your original save.' : out.report.lost.length || out.report.dropped.length ? 'Checked: no broken links in the save. Notes below lists what did not come back.' : 'Checked: no broken links in the save.';
     fill($('todo'),
-      el('li', null, el('p', null, 'Move both files from your downloads into the save folder, not into a subfolder. ', PHONE ? '' : TO_OPEN[SYSTEM]), folders('saves')),
-      el('li', null, 'Start Barotrauma, open Extra Content in the main menu and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), off ? ' (Disable, then Apply).' : ' (Enable, then Apply).'),
-      el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : ''));
-    fill($('later'), file(old), ' is unchanged, keep it as your backup. ', off ? ['Don\'t load it in the game while the DLC is off: the game would save over it' + (out.report.places.length ? ' and the DLC outposts in it would be gone' : '') + '. To restore the DLC later, load ', file(name), ' on this page.'] : ['To remove the DLC again, load ', file(name), ' on this page.'], ' If you are asked to overwrite a save, say no.');
+      el('li', null, el('p', null, 'Open the save folder. ', PHONE ? '' : TO_OPEN[SYSTEM]), folders('saves')),
+      el('li', null, 'Move both files from your downloads into it, not into a subfolder.'),
+      el('li', null, 'Start Barotrauma, open Extra Content in the main menu and turn Home & Harbor ', el('strong', null, off ? 'off' : 'on'), off ? ' (Disable, then Apply).' : ' (Enable, then Apply).', fold('On a rented server?', el('p', null, 'Your own game\'s setting doesn\'t count there. ', off ? 'Take this entry out of the server\'s config_player.xml (it may stand on two lines, keep it for later)' : 'Put this entry back between <regularpackages> and </regularpackages> in the server\'s config_player.xml', ' and restart the server: ', el('code', null, '<package path="DLC/Home &amp; Harbor/filelist.xml" />')))),
+      el('li', null, 'Host and load ', file(name), '. ', off ? 'Other players do not need these files.' : 'Everybody who joins needs Home & Harbor again.'));
+    fill($('later'), file(old), ' is unchanged, keep it as your backup. ', off ? ['Don\'t load it in the game while the DLC is off: the game would save over it' + (out.report.places.length ? ' and the DLC outposts in it would be gone' : '') + '. The same goes for every other campaign with the DLC, single-player ones too. To restore the DLC later, load ', file(name), ' on this page.'] : ['Don\'t load ', file(name), ' while the DLC is still off: the game doesn\'t ask, it saves over it and everything from the DLC is gone. To remove the DLC again, load ', file(name), ' on this page.'], ' If you are asked to overwrite a save, say no.');
     fill($('summary'), off ? sumOff(out.report, out.now) : sumOn(out.report, out.now)); show('done'); say(name + ' is ready.');
   }
 
@@ -527,12 +557,12 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   // A report is going to be public: players become "player 1", Steam numbers go, and so do the folders of a page that was opened from disk
   function nameless(text) {
     ((info || {}).players || []).map((n, i) => [n, i]).sort((a, b) => b[0].length - a[0].length).forEach(([n, i]) => { n = tidy(n, 200); if (n) { text = text.replace(new RegExp('(?<![\\p{L}\\p{N}])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'gu'), 'player ' + (i + 1)); } });
-    return text.replace(/STEAM_\d:\d:\d+|(?<!\d)7656119\d{10}(?!\d)/gi, 'a Steam ID').replace(/file:\/\/\S*\//gi, '');
+    return text.replace(new RegExp('STEAM_\\d:\\d:\\d+|(?<!\\d)7656119\\d{10}(?!\\d)', 'gi'), 'a Steam ID').replace(/file:\/\/\S*\//gi, '');
   }
   function failed(title, text, report) { $('fail-title').textContent = title; fill($('fail-text'), text); $('bug').hidden = $('bug-copy').hidden = !report; if (report) { fill($('bug-ask'), 'Tool bug. Report it at ', el('a', { href: REPO + '/issues', target: '_blank', rel: 'noopener noreferrer' }, soft(REPO.replace('https://', '') + '/issues')), ' with the text below. Issues are public, so do not attach your save (it contains crew names and Steam IDs).'); $('bug-text').value = nameless(report); } show('fail'); }
   function broke(step, e) {
     const i = info || {}, l = e.list || [];
-    failed('Switch failed', 'Internal error while processing this save. No file was created.', ['Barotrauma DLC switch ' + T.version + ' (' + PARTS.stamp + ')', 'Step: ' + step, 'Problem: ' + e.message, ...l.slice(0, 20).map(x => '  ' + tidy(x, 400)), l.length > 20 ? '  and ' + (l.length - 20) + ' more' : '', e.stack ? tidy(e.stack, 900) : '', 'Save: game ' + tidy(i.version, 20) + ', DLC ' + (i.dlc ? 'on' : 'off') + (i.parked ? ' and parked' : '') + ', ' + count((i.players || []).length, 'player', 'players') + ', ' + count((i.subs || []).length, 'submarine', 'submarines') + (i.needsLoan ? ', DLC submarine' : ''), 'Browser: ' + navigator.userAgent].filter(x => x).join('\n'));
+    failed('Switch failed', 'Internal error while processing this save. No file was created.' + (i.parked ? ' Your save has not changed and the DLC things are still in it: you can play on without the DLC and try again with the next version of this page.' : ''), ['Barotrauma DLC switch ' + T.version + ' (' + PARTS.stamp + ')', 'Step: ' + step, 'Problem: ' + e.message, ...l.slice(0, 20).map(x => '  ' + tidy(x, 400)), l.length > 20 ? '  and ' + (l.length - 20) + ' more' : '', e.stack ? tidy(e.stack, 900) : '', 'Save: game ' + tidy(i.version, 20) + ', DLC ' + (i.dlc ? 'on' : 'off') + (i.parked ? ' and parked' : '') + ', ' + count((i.players || []).length, 'player', 'players') + ', ' + count((i.subs || []).length, 'submarine', 'submarines') + (i.needsLoan ? ', DLC submarine' : ''), 'Browser: ' + navigator.userAgent].filter(x => x).join('\n'));
   }
 
   // ------------------------------------------------------------------ wiring
@@ -545,8 +575,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   paintBays();
   const safely = f => (...a) => { try { const r = f(...a); if (r && r.catch) { r.catch(e => broke('Showing the page', e)); } } catch (e) { broke('Showing the page', e); } };
   if (!PHONE) { $('pick').accept = '.save,.xml'; } $('pick').addEventListener('click', () => hand('saves'));
-  for (const i of ['get-both', 'get-zip', 'get-save']) { $(i).addEventListener('click', handedOut); }
-  $('get-both').addEventListener('click', () => { const b = $('get-both'), second = $('get-chars').cloneNode(); second.removeAttribute('id'); hand('saves'); b.disabled = true; $('get-save').click(); setTimeout(() => { second.click(); }, 400); setTimeout(() => { b.disabled = false; }, 2000); });      // some browsers drop the second of two at once
+  $('get-zip').addEventListener('click', () => { hand('saves'); handedOut(); }); for (const i of ['get-save', 'get-chars']) { $(i).addEventListener('click', () => fetchFile(i)); }
   $('pick').addEventListener('change', safely(e => { const l = [...e.target.files]; e.target.value = ''; return take(l); }));
   $('go').addEventListener('click', safely(flip)); $('cancel').addEventListener('click', safely(cancel)); $('bug-copy').addEventListener('click', () => copy($('bug-copy'), $('bug-text')));
   for (const id of ['other', 'again', 'retry']) { $(id).addEventListener('click', safely(restart)); }
@@ -556,7 +585,8 @@ textarea { box-sizing: border-box; width: 100%; min-height: 11rem; font-family: 
   async function inside(dir) {      // the campaigns in a folder, or in the Multiplayer folder in it
     try {
       const l = await list(dir), f = l.filter(x => x.isFile && ['save', 'chars'].includes(sort({ name: x.name }).kind) && !/^\./.test(x.name)), deeper = l.find(x => x.isDirectory && /^multiplayer$/i.test(x.name));
-      if (f.length) { const got = (await Promise.all(f.map(x => new Promise(yes => x.file(yes, () => yes(null)))))).filter(x => x); if (got.length) { return got; } } if (deeper) { return await inside(deeper); }
+      if (deeper) { const got = await inside(deeper); if (got[0].kind !== 'folder') { return got; } }      // first: the game keeps its single-player saves right beside it
+      if (f.length) { const got = (await Promise.all(f.map(x => new Promise(yes => x.file(yes, () => yes(null)))))).filter(x => x); if (got.length) { return got; } }
     } catch (e) { /* the same words as for an empty one */ }
     return [{ file: null, name: dir.name, kind: 'folder' }];
   }
